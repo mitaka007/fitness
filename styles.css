@@ -255,3 +255,28 @@ svg.chart{width:100%; height:140px; background:var(--surface2); border-radius:12
   body{padding:0; background:#fff}
   .card{box-shadow:none; break-inside:avoid}
 }
+
+/* Maniquí anatómico v5: esqueleto articulado y apoyos */
+.mq-skin{stroke:#d99a68;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.mq-far2{opacity:.42}
+.mq-torso{stroke:var(--accent);stroke-linecap:round;fill:none}
+.mq-torso-top{stroke:#e7548c;stroke-linecap:round;fill:none}
+.mq-sleeve{stroke:var(--accent);stroke-linecap:round;fill:none}
+.mq-sleeve-top{stroke:#e7548c;stroke-linecap:round;fill:none}
+.mq-shortsline{stroke:#22303c;stroke-linecap:round;fill:none}
+.mq-shoeline{stroke:#22303c;stroke-linecap:round;fill:none}
+.mq-joint2{fill:#c9854f;stroke:#8a5a33;stroke-width:.8}
+.mq-muscle2{stroke:#f59e0b;stroke-linecap:round;fill:none;opacity:.95}
+.mq-hairline{stroke:#6d2438;stroke-linecap:round;fill:none}
+.mq-pad{fill:#7d9b92}
+body.female .mq-pad{fill:#d98cae}
+.mq-mat{fill:#b9d8cf}
+body.female .mq-mat{fill:#f3c6da}
+.mq-machine{fill:#8fa8a0}
+.mq-weights{fill:#5b6b66}
+.mq-table{fill:#a98a68}
+.mq-prop-dark{fill:#5f7a72}
+.mq-prop-side{fill:#87a49a}
+.mq-prop-front{fill:#749186}
+.mq-cable{stroke:#64748b;stroke-linecap:round;fill:none}
+.mq-dbhub{fill:#94a3b8}

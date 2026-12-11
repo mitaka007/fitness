@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 4.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 5.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 4';
+const APP_VERSION = 'Versión 5';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -125,502 +125,353 @@ function progressionAdvice(ex) {
   return 'Mantén este peso hasta llegar al tope de repeticiones en todas las series.';
 }
 
-/* ---------------- Maniquí animado (SVG + CSS) ----------------
-   Cuerpo completo con ropa, articulaciones y equipamiento. Cuatro ángulos:
-   «lado» (pose de perfil por ejercicio), «diagonal» (perfil con
-   perspectiva), «frente» (vista frontal simétrica por patrón de
-   movimiento) y «arriba» (vista cenital, en planta). En naranja se resaltan los músculos principales.
-   La clase mq-paused detiene todas las animaciones. */
+/* ---------------- Maniquí animado anatómico (SVG + SMIL) ----------------
+   Esqueleto 3D sencillo con fotogramas clave por ejercicio: longitudes de
+   segmento constantes (brazo, antebrazo, muslo y pierna) y articulaciones
+   calculadas por cinemática inversa de dos huesos, de modo que codo y
+   rodilla rotan sobre su eje real y pies/manos no deslizan. Las cuatro
+   vistas (lado, diagonal, frente, arriba) son proyecciones de la MISMA
+   postura, con sus apoyos: banco/camilla, silla, esterilla, asiento,
+   mesa, plataforma y polea. La animación interpola entre fotogramas
+   clave muestreados (ida y vuelta en bucle). En naranja, el músculo
+   principal. Pausar usa svg.pauseAnimations(). */
 function mannequin(ex, big, angle) {
   const female = S.profile && S.profile.sex === 'mujer';
   angle = angle || 'lado';
-  const joints = (pts, cls) => (cls && cls.indexOf('mq-line') === -1 && cls) ? ''
-    : pts.map((p) => '<circle class="mq-joint" cx="' + p[0] + '" cy="' + p[1] + '" r="2.4"/>').join('');
-  const L = (x1, y1, x2, y2, cls) => '<line class="' + (cls || 'mq-line') + '" x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '"/>'
-    + joints([[x1, y1], [x2, y2]], cls);
-  const P = (d, cls) => {
-    const pts = [];
-    const re = /[ML]\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/g; let m;
-    while ((m = re.exec(d))) pts.push([m[1], m[2]]);
-    return '<path class="' + (cls || 'mq-line') + '" d="' + d + '"/>' + joints(pts, cls);
+  const V = {
+    add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+    sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+    mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k],
+    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    len: (a) => Math.hypot(a[0], a[1], a[2]),
+    norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+    lerp: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
   };
-  const hand = (cx, cy) => '<circle class="mq-hand" cx="' + cx + '" cy="' + cy + '" r="3.2"/>';
-  const shoe = (cx, cy, dir) => '<ellipse class="mq-shoe" cx="' + cx + '" cy="' + cy + '" rx="5.5" ry="2.6"'
-    + (dir ? ' transform="rotate(' + dir + ' ' + cx + ' ' + cy + ')"' : '') + '/>';
-  const head = (cx, cy, dir) => {
-    const d = dir || 1;
-    const hair = female
-      ? '<circle class="mq-hair" cx="' + (cx - 8 * d) + '" cy="' + (cy - 5) + '" r="4.5"/>'
-        + '<path class="mq-hair" d="M' + (cx - 8 * d) + ' ' + (cy - 4) + ' q' + (-7 * d) + ' 8 ' + (-4 * d) + ' 18 l' + (5 * d) + ' 0 q' + (-1 * d) + ' -11 ' + (3 * d) + ' -16 z"/>'
-      : '';
-    return hair
-      + '<circle class="mq-head" cx="' + cx + '" cy="' + cy + '" r="8.5"/>'
-      + '<path class="mq-haircap" d="M' + (cx - 8.5) + ' ' + (cy - 1) + ' a8.5 8.5 0 0 1 17 0 l0 -2.5 a8.5 6.5 0 0 0 -17 0 z"/>'
-      + '<circle class="mq-eye" cx="' + (cx + 3.5 * d) + '" cy="' + (cy + 1) + '" r="1.3"/>';
+  // Longitudes constantes de segmento (unidades del modelo)
+  const UA = 15, FA = 14, TH = 21, SH = 21;
+  function ik(root, target, l1, l2, pole) {
+    let dir = V.sub(target, root); let d = V.len(dir);
+    const maxD = l1 + l2 - 0.15, minD = Math.abs(l1 - l2) + 0.5;
+    d = Math.max(minD, Math.min(maxD, d)); dir = V.norm(dir);
+    const end = V.add(root, V.mul(dir, d));
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    let pd = V.sub(pole, V.mul(dir, V.dot(pole, dir)));
+    if (V.len(pd) < 0.01) pd = [0, 0, 1];
+    const joint = V.add(V.add(root, V.mul(dir, a)), V.mul(V.norm(pd), h));
+    return [joint, end];
+  }
+  const proj = (p) => {
+    if (angle === 'frente') return [50 + p[0] * 0.84, 90 - p[1] * 0.80 - p[2] * 0.14];
+    if (angle === 'arriba') return [50 + p[0] * 0.84, 52 + p[2] * 0.84];
+    if (angle === 'diagonal') return [50 + p[2] * 0.66 + p[0] * 0.40, 92 - p[1] * 0.80 - p[0] * 0.10];
+    return [50 + p[2] * 0.84, 93 - p[1] * 0.84]; // lado: +z hacia la derecha
   };
-  const top = (x1, y1, x2, y2) => L(x1, y1, x2, y2, female ? 'mq-top' : 'mq-shirt');
-  const db = (cx, cy) => '<g class="mq-db">' + L(cx - 7, cy, cx + 7, cy, 'mq-dbbar')
-    + '<rect class="mq-weight" x="' + (cx - 11) + '" y="' + (cy - 6) + '" width="5" height="12" rx="2"/>'
-    + '<rect class="mq-weight" x="' + (cx + 6) + '" y="' + (cy - 6) + '" width="5" height="12" rx="2"/></g>';
-  const barbell = (cx, cy, half) => '<g class="mq-db">' + L(cx - half, cy, cx + half, cy, 'mq-dbbar')
-    + '<rect class="mq-weight" x="' + (cx - half - 3) + '" y="' + (cy - 8) + '" width="6" height="16" rx="2"/>'
-    + '<rect class="mq-weight" x="' + (cx + half - 3) + '" y="' + (cy - 8) + '" width="6" height="16" rx="2"/></g>';
-  const ground = '<rect class="mq-floor" x="0" y="90" width="100" height="10"/>'
-    + L(4, 90, 96, 90, 'mq-ground')
-    + '<ellipse class="mq-shadow" cx="50" cy="92" rx="34" ry="3"/>';
-  const scene = '<rect class="mq-scene" x="0" y="0" width="100" height="100"/>'
-    + '<circle class="mq-decor" cx="86" cy="14" r="10"/><circle class="mq-decor" cx="12" cy="22" r="6"/>';
-  const anim = (cls, inner, origin) => '<g class="mq-move ' + cls + '"'
-    + (origin ? ' style="transform-origin:' + origin + '"' : '') + '>' + inner + '</g>';
-  const muscle = (d) => '<path class="mq-muscle" d="' + d + '"/>';
-  const hasDb = ex.unit === 'mancuerna';
-  let body = '';
+  const f1 = (n) => Math.round(n * 10) / 10;
+  const pt = (p) => { const q = proj(p); return f1(q[0]) + ' ' + f1(q[1]); };
 
+  /* Fotogramas clave: [x lateral, y altura, z frente(+)/atrás(-)].
+     pel=cadera, chest=hombros, head=cabeza, wL/wR=muñecas,
+     aL/aR=tobillos, ePole/kPole=dirección de codos/rodillas,
+     elb/kne=articulación fijada (apoyos), toe=dirección del pie. */
+  const stand = (extra) => Object.assign({
+    pel: [0, 46, 0], chest: [0, 73, 1], head: [0, 85, 2],
+    wL: [-17, 50, 3], wR: [17, 50, 3], aL: [-10, 4, 0], aR: [10, 4, 0],
+    ePole: [24, -8, -14], kPole: [6, 0, 34], toe: [0, -3, 10]
+  }, extra || {});
+  const POSES = {
+    'press-banca': { dur: 2.6, equip: 'bar', muscle: 'chest', props: ['bench', 'rack'],
+      a: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-18, 73, -21], wR: [18, 73, -21],
+           aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [26, -16, -8], kPole: [8, 18, 30], toe: [0, -3, 10] },
+      b: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-19, 50, -19], wR: [19, 50, -19],
+           aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [28, -18, -16], kPole: [8, 18, 30], toe: [0, -3, 10] } },
+    'press-suelo': { dur: 2.6, equip: 'db', muscle: 'chest', props: ['mat'],
+      a: { pel: [0, 8, 4], chest: [0, 9, -22], head: [0, 10, -36], wL: [-17, 41, -21], wR: [17, 41, -21],
+           aL: [-14, 4, 28], aR: [14, 4, 28], ePole: [26, -16, -8], kPole: [8, 20, 26], toe: [0, -3, 10] },
+      b: { pel: [0, 8, 4], chest: [0, 9, -22], head: [0, 10, -36], wL: [-18, 19, -18], wR: [18, 19, -18],
+           aL: [-14, 4, 28], aR: [14, 4, 28], ePole: [28, -20, -14], kPole: [8, 20, 26], toe: [0, -3, 10] } },
+    'press-hombro': { dur: 2.4, equip: 'db', muscle: 'shoulder', props: [],
+      a: stand({ wL: [-19, 78, 4], wR: [19, 78, 4], ePole: [28, -20, 2] }),
+      b: stand({ wL: [-15, 103, 2], wR: [15, 103, 2], ePole: [28, -6, -4] }) },
+    'jalon': { dur: 2.6, equip: 'bar', cable: [0, 92, -27], muscle: 'back', props: ['latseat', 'tower'],
+      a: { pel: [0, 33, 0], chest: [0, 60, 0], head: [0, 72, 1], wL: [-27, 85, -3], wR: [27, 85, -3],
+           aL: [-13, 4, 24], aR: [13, 4, 24], ePole: [30, -4, -18], kPole: [8, 16, 34], toe: [0, -3, 10] },
+      b: { pel: [0, 33, 0], chest: [0, 60, 2], head: [0, 72, 3], wL: [-24, 63, 9], wR: [24, 63, 9],
+           aL: [-13, 4, 24], aR: [13, 4, 24], ePole: [30, -22, -16], kPole: [8, 16, 34], toe: [0, -3, 10] } },
+    'remo-maquina': { dur: 2.5, equip: 'handle', cable: [0, 40, 47], muscle: 'back', props: ['rowseat', 'footplate'],
+      a: { pel: [0, 31, -2], chest: [0, 58, 3], head: [0, 70, 5], wL: [-7, 47, 33], wR: [7, 47, 33],
+           aL: [-12, 14, 39], aR: [12, 14, 39], ePole: [24, -18, -6], kPole: [8, 24, 30], toe: [0, 9, 2] },
+      b: { pel: [0, 31, -2], chest: [0, 58, 0], head: [0, 70, 2], wL: [-13, 44, 10], wR: [13, 44, 10],
+           aL: [-12, 14, 39], aR: [12, 14, 39], ePole: [28, -16, -22], kPole: [8, 24, 30], toe: [0, 9, 2] } },
+    'remo-mancuerna': { dur: 2.5, equip: 'dbR', muscle: 'back', props: ['chairSide'],
+      a: { pel: [0, 46, 0], chest: [0, 48, 24], head: [0, 50, 38], wL: [-11, 34, 30], wR: [18, 19, 24],
+           aL: [-11, 36, 8], aR: [14, 4, -15], ePole: [26, -10, -20], kPole: [6, 10, 30],
+           elbL: [-13, 41, 25], kneL: [-11, 36, 24], toe: [0, -3, 10] },
+      b: { pel: [0, 46, 0], chest: [0, 48, 24], head: [0, 50, 38], wL: [-11, 34, 30], wR: [20, 41, 6],
+           aL: [-11, 36, 8], aR: [14, 4, -15], ePole: [28, 8, -26], kPole: [6, 10, 30],
+           elbL: [-13, 41, 25], kneL: [-11, 36, 24], toe: [0, -3, 10] } },
+    'remo-mesa': { dur: 2.6, equip: 'none', muscle: 'back', props: ['table'],
+      a: { pel: [0, 27, 18], chest: [0, 39, -10], head: [0, 44, -24], wL: [-14, 61, -9], wR: [14, 61, -9],
+           aL: [-9, 5, 50], aR: [9, 5, 50], ePole: [26, -20, -6], kPole: [6, 8, 30], toe: [0, -4, -8] },
+      b: { pel: [0, 34, 14], chest: [0, 47, -12], head: [0, 52, -26], wL: [-14, 61, -9], wR: [14, 61, -9],
+           aL: [-9, 5, 50], aR: [9, 5, 50], ePole: [28, -24, -18], kPole: [6, 8, 30], toe: [0, -4, -8] } },
+    'curl-biceps': { dur: 2.3, equip: 'db', muscle: 'biceps', props: [],
+      a: stand({ wL: [-18, 47, 4], wR: [18, 47, 4], ePole: [10, -20, -18] }),
+      b: stand({ wL: [-18, 69, 13], wR: [18, 69, 13], ePole: [10, -22, -20] }) },
+    'sentadilla': { dur: 2.8, equip: 'barback', muscle: 'thigh', props: ['rack'],
+      a: stand({ wL: [-25, 70, -5], wR: [25, 70, -5], aL: [-14, 4, 2], aR: [14, 4, 2], ePole: [22, -24, -16] }),
+      b: { pel: [0, 31, -11], chest: [0, 55, 5], head: [0, 67, 10], wL: [-25, 52, 0], wR: [25, 52, 0],
+           aL: [-14, 4, 2], aR: [14, 4, 2], ePole: [22, -24, -16], kPole: [16, 6, 38], toe: [0, -3, 10] } },
+    'sentadilla-goblet': { dur: 2.8, equip: 'goblet', muscle: 'thigh', props: [],
+      a: stand({ wL: [-5, 63, 13], wR: [5, 63, 13], aL: [-14, 4, 2], aR: [14, 4, 2], ePole: [18, -26, 4] }),
+      b: { pel: [0, 31, -11], chest: [0, 55, 5], head: [0, 67, 10], wL: [-5, 46, 17], wR: [5, 46, 17],
+           aL: [-14, 4, 2], aR: [14, 4, 2], ePole: [18, -26, 4], kPole: [16, 6, 38], toe: [0, -3, 10] } },
+    'sentadilla-silla': { dur: 2.8, equip: 'none', muscle: 'thigh', props: ['chair'],
+      a: stand({ wL: [-16, 58, 16], wR: [16, 58, 16], aL: [-13, 4, 8], aR: [13, 4, 8], ePole: [20, -22, -8] }),
+      b: { pel: [0, 40, -13], chest: [0, 64, 1], head: [0, 76, 5], wL: [-16, 56, 22], wR: [16, 56, 22],
+           aL: [-13, 4, 8], aR: [13, 4, 8], ePole: [20, -22, -8], kPole: [14, 8, 38], toe: [0, -3, 10] } },
+    'peso-muerto-rumano': { dur: 2.9, equip: 'bar', muscle: 'ham', props: [],
+      a: stand({ wL: [-17, 47, 11], wR: [17, 47, 11], ePole: [16, -18, -16] }),
+      b: { pel: [0, 49, -15], chest: [0, 63, 11], head: [0, 68, 24], wL: [-17, 27, 15], wR: [17, 27, 15],
+           aL: [-11, 4, 0], aR: [11, 4, 0], ePole: [16, -18, -16], kPole: [6, 2, 34], toe: [0, -3, 10] } },
+    'prensa': { dur: 2.7, equip: 'none', muscle: 'thigh', props: ['legpress'],
+      a: { pel: [0, 30, -10], chest: [0, 51, -25], head: [0, 61, -31], wL: [-17, 34, -16], wR: [17, 34, -16],
+           aL: [-13, 52, 38], aR: [13, 52, 38], ePole: [22, -16, -10], kPole: [10, 30, 16], toe: [0, 10, 2] },
+      b: { pel: [0, 30, -10], chest: [0, 51, -25], head: [0, 61, -31], wL: [-17, 34, -16], wR: [17, 34, -16],
+           aL: [-13, 42, 24], aR: [13, 42, 24], ePole: [22, -16, -10], kPole: [18, 30, 22], toe: [0, 10, 2] } },
+    'zancadas': { dur: 2.7, equip: 'db', muscle: 'thigh', props: [],
+      a: { pel: [0, 47, 0], chest: [0, 74, 1], head: [0, 86, 2], wL: [-18, 50, 2], wR: [18, 50, 2],
+           aL: [-8, 4, 27], aR: [8, 6, -29], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 10] },
+      b: { pel: [0, 33, 2], chest: [0, 60, 3], head: [0, 72, 4], wL: [-18, 36, 4], wR: [18, 36, 4],
+           aL: [-8, 4, 27], aR: [8, 6, -29], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 10] } },
+    'flexiones': { dur: 2.6, equip: 'none', muscle: 'chest', props: ['mat'],
+      a: { pel: [0, 39, 14], chest: [0, 49, -16], head: [0, 52, -30], wL: [-15, 4, -19], wR: [15, 4, -19],
+           aL: [-8, 7, 48], aR: [8, 7, 48], ePole: [28, -12, -22], kPole: [6, 10, 26], toe: [0, -5, -7] },
+      b: { pel: [0, 29, 14], chest: [0, 35, -16], head: [0, 38, -30], wL: [-15, 4, -19], wR: [15, 4, -19],
+           aL: [-8, 7, 48], aR: [8, 7, 48], ePole: [30, -10, -26], kPole: [6, 10, 26], toe: [0, -5, -7] } },
+    'puente': { dur: 2.6, equip: 'none', muscle: 'glute', props: ['mat'],
+      a: { pel: [0, 11, 2], chest: [0, 10, -24], head: [0, 10, -38], wL: [-17, 5, -8], wR: [17, 5, -8],
+           aL: [-12, 4, 30], aR: [12, 4, 30], ePole: [22, -8, -14], kPole: [8, 30, 10],
+           kneL: [-12, 30, 17], kneR: [12, 30, 17], toe: [0, -3, 10] },
+      b: { pel: [0, 32, 0], chest: [0, 12, -24], head: [0, 10, -38], wL: [-17, 5, -8], wR: [17, 5, -8],
+           aL: [-12, 4, 30], aR: [12, 4, 30], ePole: [22, -8, -14], kPole: [8, 30, 10],
+           kneL: [-12, 30, 17], kneR: [12, 30, 17], toe: [0, -3, 10] } },
+    'plancha': { dur: 3.2, equip: 'none', muscle: 'core', props: ['mat'],
+      a: { pel: [0, 21, 16], chest: [0, 24, -17], head: [0, 26, -31], wL: [-12, 4, -6], wR: [12, 4, -6],
+           aL: [-8, 7, 48], aR: [8, 7, 48], ePole: [10, -20, -10], kPole: [6, 10, 26],
+           elbL: [-12, 5, -20], elbR: [12, 5, -20], toe: [0, -5, -7] },
+      b: { pel: [0, 23, 16], chest: [0, 25, -17], head: [0, 27, -31], wL: [-12, 4, -6], wR: [12, 4, -6],
+           aL: [-8, 7, 48], aR: [8, 7, 48], ePole: [10, -20, -10], kPole: [6, 10, 26],
+           elbL: [-12, 5, -20], elbR: [12, 5, -20], toe: [0, -5, -7] } }
+  };
+  POSES['press-hombro-casa'] = POSES['press-hombro'];
+  POSES['peso-muerto-manc'] = Object.assign({}, POSES['peso-muerto-rumano'], { equip: 'db' });
+  POSES['curl-casa'] = POSES['curl-biceps'];
+  POSES['zancada-sin'] = Object.assign({}, POSES['zancadas'], { equip: 'none' });
+  POSES['plancha-casa'] = POSES['plancha'];
+  POSES['plancha-sin'] = POSES['plancha'];
+  const spec = POSES[ex.id] || POSES['curl-biceps'];
 
-  /* ---------- Vista de arriba (cenital, en planta) ----------
-     El cuerpo se dibuja visto desde el techo: cabeza, hombros y
-     espalda en planta, brazos/mancuernas a los lados y piernas/pies
-     según el patrón. En ejercicios tumbados o en plancha el eje del
-     cuerpo va de arriba (cabeza) a abajo (pies); de pie, la cabeza
-     queda en el centro y los pies asoman bajo los hombros. */
-  function topBody() {
-    const id = ex.id;
-    // Cabeza desde arriba: pelo, y coleta a un lado si es mujer
-    const tHead = (cx, cy) => (female
-        ? '<path class="mq-hair" d="M' + (cx + 6) + ' ' + (cy - 4) + ' q10 2 11 14 l-5 1 q-2 -10 -8 -12 z"/>'
-          + '<circle class="mq-hair" cx="' + (cx + 7) + '" cy="' + (cy - 5) + '" r="3.6"/>'
-        : '')
-      + '<circle class="mq-head" cx="' + cx + '" cy="' + cy + '" r="8"/>'
-      + '<path class="mq-haircap" d="M' + (cx - 8) + ' ' + cy + ' a8 8 0 0 1 16 0 l0 -2 a8 6 0 0 0 -16 0 z"/>';
-    // Espalda/torso en planta: forma ancha en hombros, estrecha en cintura
-    const tTorso = (cx, sy, hy, w, hi) => '<path class="' + (female ? 'mq-top-fill' : 'mq-shirt-fill')
-      + '" d="M' + (cx - w) + ' ' + (sy + 4) + ' q0 -5 6 -5 L' + (cx + w - 6) + ' ' + (sy - 1)
-      + ' q6 0 6 5 L' + (cx + w - 5) + ' ' + hy + ' L' + (cx - w + 5) + ' ' + hy + ' z"/>'
-      + (hi || '');
-    const tHips = (cx, hy, w) => '<path class="mq-shorts" d="M' + (cx - w + 4) + ' ' + hy
-      + ' L' + (cx + w - 4) + ' ' + hy + ' L' + (cx + w - 6) + ' ' + (hy + 8)
-      + ' L' + (cx - w + 6) + ' ' + (hy + 8) + ' z"/>';
-    const foot = (cx, cy) => '<ellipse class="mq-shoe" cx="' + cx + '" cy="' + cy + '" rx="3.4" ry="5.5"/>';
+  function jointsAt(t) {
+    const A = spec.a, B = spec.b;
+    const P = {};
+    ['pel', 'chest', 'head', 'wL', 'wR', 'aL', 'aR'].forEach((k) => { P[k] = V.lerp(A[k], B[k], t); });
+    const shL = V.add(P.chest, [-9, 0, 0]), shR = V.add(P.chest, [9, 0, 0]);
+    const hipL = V.add(P.pel, [-7, 0, 0]), hipR = V.add(P.pel, [7, 0, 0]);
+    const pole = (base, side) => [base[0] * side, base[1], base[2]];
+    const arm = (sh, w, side, fixed) => fixed
+      ? [V.lerp(A[fixed], B[fixed], t), w]
+      : ik(sh, w, UA, FA, pole(A.ePole, side));
+    const leg = (hip, ank, side, fixed) => fixed
+      ? [V.lerp(A[fixed], B[fixed], t), ank]
+      : ik(hip, ank, TH, SH, pole(A.kPole, side));
+    const [elL, wrL] = arm(shL, P.wL, -1, A.elbL ? 'elbL' : null);
+    const [elR, wrR] = arm(shR, P.wR, 1, A.elbR ? 'elbR' : null);
+    const [knL, anL] = leg(hipL, P.aL, -1, A.kneL ? 'kneL' : null);
+    const [knR, anR] = leg(hipR, P.aR, 1, A.kneR ? 'kneR' : null);
+    return { pel: P.pel, chest: P.chest, head: P.head, shL, shR, hipL, hipR,
+             elL, elR, wrL, wrR, knL, knR, anL, anR,
+             toeL: V.add(anL, A.toe), toeR: V.add(anR, A.toe) };
+  }
+  const TS = [0, 0.25, 0.5, 0.75, 1, 0.75, 0.5, 0.25, 0];
+  const FR = TS.map(jointsAt);
+  const dur = spec.dur + 's';
+  const animAttr = (name, vals) => '<animate attributeName="' + name + '" dur="' + dur
+    + '" repeatCount="indefinite" calcMode="spline" keyTimes="0;.125;.25;.375;.5;.625;.75;.875;1"'
+    + ' keySplines=".42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1"'
+    + ' values="' + vals.join(';') + '"/>';
+  const seg = (getA, getB, cls, w) => {
+    const vals = FR.map((F) => 'M' + pt(getA(F)) + ' L' + pt(getB(F)));
+    return '<path class="' + cls + '" stroke-width="' + w + '" d="' + vals[0] + '">'
+      + animAttr('d', vals) + '</path>';
+  };
+  const segPart = (getA, getB, from, to, cls, w) => seg(
+    (F) => V.lerp(getA(F), getB(F), from), (F) => V.lerp(getA(F), getB(F), to), cls, w);
+  const dot = (get, cls, r) => {
+    const c = FR.map((F) => proj(get(F)));
+    return '<circle class="' + cls + '" r="' + r + '" cx="' + f1(c[0][0]) + '" cy="' + f1(c[0][1]) + '">'
+      + animAttr('cx', c.map((q) => f1(q[0]))) + animAttr('cy', c.map((q) => f1(q[1]))) + '</circle>';
+  };
 
-    if (id === 'press-banca' || id === 'press-suelo') {
-      const bench = id === 'press-banca';
-      return (bench ? '<rect class="mq-prop-fill" x="37" y="6" width="26" height="66" rx="5"/>' : '')
-        + tHead(50, 15)
-        + tTorso(50, 24, 50, 16, '<ellipse class="mq-muscle-fill" cx="50" cy="36" rx="11" ry="7"/>')
-        + tHips(50, 50, 15)
-        + P('M42 57 L34 72 L33 86') + P('M58 57 L66 72 L67 86', 'mq-line mq-far')
-        + foot(33, 89) + foot(67, 89)
-        + anim('mq-a-topopen',
-            P('M35 30 L19 40 L21 25') + P('M65 30 L81 40 L79 25', 'mq-line mq-far')
-            + hand(21, 23) + hand(79, 23)
-            + (bench ? barbell(50, 21, 31) : db(21, 18) + db(79, 18)), '50px 32px');
+  /* ---------- Apoyos y entorno ---------- */
+  function box(x1, x2, y1, y2, z1, z2, cls) {
+    cls = cls || 'mq-prop-fill';
+    if (angle === 'lado' || angle === 'frente') {
+      const a = proj([x1, y2, z1]), b = proj([x2, y1, z2]);
+      const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]);
+      return '<rect class="' + cls + '" x="' + f1(x) + '" y="' + f1(y) + '" width="'
+        + f1(Math.abs(b[0] - a[0])) + '" height="' + f1(Math.abs(b[1] - a[1])) + '" rx="1.6"/>';
     }
-    if (id.indexOf('press-hombro') === 0) {
-      return foot(41, 66) + foot(59, 66)
-        + P('M44 52 L41 62') + P('M56 52 L59 62', 'mq-line mq-far')
-        + tTorso(50, 34, 54, 17, muscle('M36 38 L64 38'))
-        + tHead(50, 40)
-        + anim('mq-a-topopen',
-            P('M34 38 L20 34 L23 20') + P('M66 38 L80 34 L77 20', 'mq-line mq-far')
-            + hand(23, 18) + hand(77, 18) + db(23, 13) + db(77, 13), '50px 38px');
+    if (angle === 'arriba') {
+      const a = proj([x1, 0, z1]), b = proj([x2, 0, z2]);
+      return '<rect class="' + cls + '" x="' + f1(Math.min(a[0], b[0])) + '" y="' + f1(Math.min(a[1], b[1]))
+        + '" width="' + f1(Math.abs(b[0] - a[0])) + '" height="' + f1(Math.abs(b[1] - a[1])) + '" rx="1.6"/>';
     }
-    if (id === 'flexiones' || id.indexOf('plancha') === 0 || id === 'remo-mesa') {
-      const table = id === 'remo-mesa'
-        ? '<rect class="mq-prop-fill" x="8" y="16" width="84" height="7" rx="3" opacity=".65"/>' : '';
-      const arms = id === 'remo-mesa'
-        ? P('M35 30 L28 20') + P('M65 30 L72 20', 'mq-line mq-far') + hand(28, 19) + hand(72, 19)
-        : id === 'flexiones'
-          ? P('M35 30 L20 38 L20 50') + P('M65 30 L80 38 L80 50', 'mq-line mq-far') + hand(20, 52) + hand(80, 52)
-          : P('M35 30 L24 42 L24 54 L36 54') + P('M65 30 L76 42 L76 54 L64 54', 'mq-line mq-far');
-      return table + anim(id === 'flexiones' ? 'mq-a-toppush' : 'mq-a-topbob',
-          tHead(50, 15)
-          + tTorso(50, 24, 52, 16, '<ellipse class="mq-muscle-fill" cx="50" cy="44" rx="9" ry="7"/>')
-          + tHips(50, 52, 15)
-          + P('M43 59 L41 76 L41 88') + P('M57 59 L59 76 L59 88', 'mq-line mq-far')
-          + foot(41, 90) + foot(59, 90) + arms, '50px 50px');
-    }
-    if (id === 'jalon') {
-      return '<rect class="mq-prop-fill" x="34" y="56" width="32" height="12" rx="4"/>'
-        + P('M42 62 L34 76 L33 88') + P('M58 62 L66 76 L67 88', 'mq-line mq-far')
-        + foot(33, 90) + foot(67, 90)
-        + tTorso(50, 34, 58, 16, muscle('M37 42 L63 42'))
-        + tHead(50, 40)
-        + anim('mq-a-toppull',
-            P('M35 38 L18 26 L14 14') + P('M65 38 L82 26 L86 14', 'mq-line mq-far')
-            + hand(14, 12) + hand(86, 12) + barbell(50, 10, 38));
-    }
-    if (id === 'remo-maquina') {
-      return '<rect class="mq-prop-fill" x="34" y="58" width="32" height="12" rx="4"/>'
-        + P('M42 64 L35 78 L34 89') + P('M58 64 L65 78 L66 89', 'mq-line mq-far')
-        + foot(34, 91) + foot(66, 91)
-        + tTorso(50, 36, 60, 16, muscle('M37 44 L63 44'))
-        + tHead(50, 42)
-        + anim('mq-a-toppull',
-            P('M35 40 L27 26 L38 16') + P('M65 40 L73 26 L62 16', 'mq-line mq-far')
-            + hand(40, 15) + hand(60, 15) + L(38, 15, 62, 15, 'mq-dbbar')
-            + L(50, 15, 50, 4, 'mq-prop'));
-    }
-    if (id === 'remo-mancuerna') {
-      return '<rect class="mq-prop-fill" x="58" y="22" width="26" height="46" rx="5"/>'
-        + P('M40 58 L33 74 L32 88') + P('M52 58 L64 68 L66 84', 'mq-line mq-far')
-        + foot(32, 90) + foot(67, 87)
-        + tTorso(45, 26, 52, 15, muscle('M33 36 L57 36'))
-        + tHead(45, 20)
-        + P('M59 32 L74 40') + hand(75, 41)
-        + anim('mq-a-toprow', P('M31 32 L20 46 L22 62') + hand(22, 64) + db(22, 69));
-    }
-    if (id.indexOf('curl') === 0) {
-      return foot(41, 68) + foot(59, 68)
-        + P('M44 54 L41 64') + P('M56 54 L59 64', 'mq-line mq-far')
-        + tTorso(50, 34, 56, 17)
-        + tHead(50, 40)
-        + L(34, 40, 26, 52) + L(66, 40, 74, 52, 'mq-line mq-far')
-        + muscle('M30 43 L27 50') + muscle('M70 43 L73 50')
-        + anim('mq-a-curl', P('M26 52 L24 68') + hand(24, 70) + db(24, 75), '26px 52px')
-        + anim('mq-a-curl-r', P('M74 52 L76 68', 'mq-line mq-far') + hand(76, 70) + db(76, 75), '74px 52px');
-    }
-    if (id.indexOf('sentadilla') === 0) {
-      const chair = id === 'sentadilla-silla'
-        ? '<rect class="mq-prop-fill" x="30" y="76" width="40" height="12" rx="4"/>' : '';
-      const load = id === 'sentadilla' ? barbell(50, 34, 36)
-        : id === 'sentadilla-goblet' ? db(50, 30) : '';
-      const arms = id === 'sentadilla' ? P('M34 40 L18 36') + P('M66 40 L82 36', 'mq-line mq-far') + hand(16, 35) + hand(84, 35)
-        : id === 'sentadilla-goblet' ? P('M35 42 L44 34') + P('M65 42 L56 34', 'mq-line mq-far') + hand(46, 33) + hand(54, 33)
-        : P('M34 42 L24 32') + P('M66 42 L76 32', 'mq-line mq-far') + hand(23, 30) + hand(77, 30);
-      return chair
-        + P('M42 58 L30 68 L29 82') + P('M58 58 L70 68 L71 82', 'mq-line mq-far')
-        + foot(29, 86) + foot(71, 86)
-        + muscle('M36 62 L30 72') + muscle('M64 62 L70 72')
-        + anim('mq-a-topsquat',
-            tTorso(50, 36, 58, 17) + tHead(50, 42) + arms + load);
-    }
-    if (id.indexOf('peso-muerto') === 0) {
-      const load = id === 'peso-muerto-rumano' ? barbell(50, 22, 34) : db(24, 24) + db(76, 24);
-      return foot(42, 74) + foot(58, 74)
-        + P('M44 56 L42 70') + P('M56 56 L58 70', 'mq-line mq-far')
-        + muscle('M43 60 L42 68') + muscle('M57 60 L58 68')
-        + anim('mq-a-tophinge',
-            tTorso(50, 32, 56, 17, muscle('M38 50 L62 50')) + tHead(50, 27)
-            + P('M34 36 L25 28') + P('M66 36 L75 28', 'mq-line mq-far')
-            + hand(24, 26) + hand(76, 26) + load);
-    }
-    if (id === 'puente') {
-      return tHead(50, 13)
-        + tTorso(50, 22, 46, 16, muscle('M39 42 L61 42'))
-        + P('M36 30 L26 44 L26 56') + P('M64 30 L74 44 L74 56', 'mq-line mq-far')
-        + hand(26, 58) + hand(74, 58)
-        + anim('mq-a-topbob',
-            tHips(50, 46, 15)
-            + P('M42 53 L32 66 L34 82') + P('M58 53 L68 66 L66 82', 'mq-line mq-far')
-            + foot(34, 86) + foot(66, 86), '50px 52px');
-    }
-    if (id === 'prensa') {
-      return '<rect class="mq-prop-fill" x="20" y="6" width="60" height="10" rx="4"/>'
-        + anim('mq-a-toplegpress',
-            foot(36, 22) + foot(64, 22)
-            + P('M36 26 L28 44 L42 58') + P('M64 26 L72 44 L58 58', 'mq-line mq-far')
-            + muscle('M32 36 L40 52') + muscle('M68 36 L60 52'))
-        + tTorso(50, 56, 76, 16) + tHead(50, 84);
-    }
-    if (id.indexOf('zancada') === 0) {
-      return P('M44 54 L40 34 L39 20') + P('M56 54 L62 72 L64 86', 'mq-line mq-far')
-        + foot(39, 16) + foot(65, 89)
-        + muscle('M42 46 L40 32')
-        + anim('mq-a-topbob',
-            tTorso(50, 36, 58, 17) + tHead(50, 42)
-            + P('M34 42 L25 56') + P('M66 42 L75 56', 'mq-line mq-far')
-            + hand(25, 58) + hand(75, 58) + (hasDb ? db(25, 63) + db(75, 63) : ''), '50px 48px');
-    }
-    return foot(41, 68) + foot(59, 68)
-      + tTorso(50, 34, 56, 17) + tHead(50, 40)
-      + anim('mq-a-topbob',
-          P('M34 40 L24 54') + P('M66 40 L76 54', 'mq-line mq-far')
-          + hand(24, 56) + hand(76, 56) + (hasDb ? db(24, 61) + db(76, 61) : ''), '50px 46px');
+    const top = [[x1, y2, z1], [x2, y2, z1], [x2, y2, z2], [x1, y2, z2]].map(pt).join(' ');
+    const side = [[x2, y2, z1], [x2, y2, z2], [x2, y1, z2], [x2, y1, z1]].map(pt).join(' ');
+    const front = [[x1, y2, z2], [x2, y2, z2], [x2, y1, z2], [x1, y1, z2]].map(pt).join(' ');
+    return '<polygon class="mq-prop-side" points="' + side + '"/><polygon class="mq-prop-front" points="'
+      + front + '"/><polygon class="' + cls + '" points="' + top + '"/>';
+  }
+  const leg4 = (x1, x2, z1, z2, yTop) => box(x1, x1 + 3, 0, yTop, z1, z1 + 3, 'mq-prop-dark')
+    + box(x2 - 3, x2, 0, yTop, z1, z1 + 3, 'mq-prop-dark')
+    + box(x1, x1 + 3, 0, yTop, z2 - 3, z2, 'mq-prop-dark')
+    + box(x2 - 3, x2, 0, yTop, z2 - 3, z2, 'mq-prop-dark');
+  function propsSvg() {
+    let s = '';
+    (spec.props || []).forEach((p) => {
+      if (p === 'mat') s += box(-24, 24, 0, 2.5, -46, 56, 'mq-mat');
+      if (p === 'bench') s += leg4(-13, 13, -40, 16, 31) + box(-14, 14, 31, 36, -44, 20, 'mq-pad');
+      if (p === 'rack') s += box(-27, -23, 0, 82, -34, -30, 'mq-prop-dark') + box(23, 27, 0, 82, -34, -30, 'mq-prop-dark')
+        + box(-27, 27, 80, 84, -34, -30, 'mq-prop-dark');
+      if (p === 'chair') s += leg4(-20, 20, -36, -12, 33) + box(-21, 21, 33, 38, -38, -10, 'mq-pad')
+        + box(-21, 21, 38, 72, -40, -36, 'mq-pad');
+      if (p === 'chairSide') s += leg4(-24, 2, 6, 36, 28) + box(-25, 3, 28, 33, 4, 38, 'mq-pad')
+        + box(-25, 3, 33, 64, 2, 6, 'mq-pad');
+      if (p === 'latseat') s += leg4(-18, 18, -12, 14, 26) + box(-19, 19, 26, 31, -14, 16, 'mq-pad')
+        + box(-16, 16, 34, 39, 10, 24, 'mq-pad');
+      if (p === 'tower') s += box(-20, 20, 0, 96, -38, -28, 'mq-machine')
+        + box(-16, 16, 46, 80, -37, -29, 'mq-weights');
+      if (p === 'rowseat') s += leg4(-18, 18, -16, 12, 24) + box(-19, 19, 24, 29, -18, 14, 'mq-pad');
+      if (p === 'footplate') s += box(-22, 22, 4, 30, 40, 45, 'mq-machine');
+      if (p === 'table') s += leg4(-34, 34, -34, -6, 60) + box(-36, 36, 60, 65, -36, -4, 'mq-table');
+      if (p === 'legpress') {
+        s += box(-24, 24, 18, 24, -34, 6, 'mq-pad')               // asiento
+          + box(-24, 24, 24, 72, -40, -33, 'mq-pad')              // respaldo inclinado (aprox.)
+          + box(-30, 30, 34, 72, 40, 46, 'mq-machine')            // plataforma
+          + box(-34, -29, 0, 40, 34, 44, 'mq-prop-dark') + box(29, 34, 0, 40, 34, 44, 'mq-prop-dark');
+      }
+    });
+    return s;
   }
 
-  /* ---------- Vista de frente (simétrica, por patrón) ---------- */
-  function frontBody() {
-    const fHead = (cx, cy) => (female
-        ? '<path class="mq-hair" d="M' + (cx + 7) + ' ' + (cy - 6) + ' q9 4 7 20 l-5 0 q1 -12 -4 -16 z"/>'
-          + '<circle class="mq-hair" cx="' + (cx + 7) + '" cy="' + (cy - 7) + '" r="4"/>'
-        : '')
-      + '<circle class="mq-head" cx="' + cx + '" cy="' + cy + '" r="9"/>'
-      + '<path class="mq-haircap" d="M' + (cx - 9) + ' ' + (cy - 1) + ' a9 9 0 0 1 18 0 l0 -3 a9 7 0 0 0 -18 0 z"/>'
-      + '<circle class="mq-eye" cx="' + (cx - 3.2) + '" cy="' + (cy + 1.5) + '" r="1.3"/>'
-      + '<circle class="mq-eye" cx="' + (cx + 3.2) + '" cy="' + (cy + 1.5) + '" r="1.3"/>'
-      + '<path class="mq-smile" d="M' + (cx - 3) + ' ' + (cy + 5) + ' q3 2.4 6 0"/>';
-    // Torso con camiseta/top, pantalón corto y resaltado opcional
-    const fTorso = (cx, sy, hy, w, hi) => '<path class="' + (female ? 'mq-top-fill' : 'mq-shirt-fill')
-      + '" d="M' + (cx - w) + ' ' + sy + ' L' + (cx + w) + ' ' + sy + ' L' + (cx + w - 4) + ' ' + hy
-      + ' L' + (cx - w + 4) + ' ' + hy + ' z"/>'
-      + '<path class="mq-shorts" d="M' + (cx - w + 3) + ' ' + hy + ' L' + (cx + w - 3) + ' ' + hy
-      + ' L' + (cx + w - 2) + ' ' + (hy + 8) + ' L' + (cx + 2) + ' ' + (hy + 8) + ' L' + cx + ' ' + (hy + 3)
-      + ' L' + (cx - 2) + ' ' + (hy + 8) + ' L' + (cx - w + 2) + ' ' + (hy + 8) + ' z"/>'
-      + (hi || '');
-    const legsStraight = P('M43 60 L41 74 L40 88') + P('M57 60 L59 74 L60 88', 'mq-line mq-far')
-      + shoe(40, 90) + shoe(60, 90);
-    const id = ex.id;
-
-    if (id === 'press-banca' || id === 'press-suelo') {
-      const bench = id === 'press-banca';
-      return (bench ? '<rect class="mq-prop-fill" x="38" y="30" width="24" height="58" rx="4"/>' : '')
-        + fHead(50, 24)
-        + fTorso(50, 34, 58, 15, '<ellipse class="mq-muscle-fill" cx="50" cy="44" rx="11" ry="6"/>')
-        + P('M42 64 L30 74 L28 88') + P('M58 64 L70 74 L72 88', 'mq-line mq-far') + shoe(28, 90) + shoe(72, 90)
-        + anim('mq-a-press',
-            P('M36 38 L22 44 L22 28') + P('M64 38 L78 44 L78 28', 'mq-line mq-far')
-            + hand(22, 26) + hand(78, 26)
-            + (bench ? barbell(50, 24, 30) : db(22, 22) + db(78, 22)));
+  /* ---------- Equipamiento que sigue a las manos ---------- */
+  function dumbbell(get) {
+    const c = FR.map((F) => proj(get(F)));
+    const vals = c.map((q) => 'translate(' + f1(q[0]) + ' ' + f1(q[1]) + ')');
+    const shape = angle === 'lado'
+      ? '<rect class="mq-weight" x="-3.4" y="-7" width="6.8" height="14" rx="2"/><circle class="mq-dbhub" r="2"/>'
+      : '<line class="mq-dbbar" x1="-8" y1="0" x2="8" y2="0"/>'
+        + '<rect class="mq-weight" x="-11" y="-6" width="4.6" height="12" rx="1.8"/>'
+        + '<rect class="mq-weight" x="6.4" y="-6" width="4.6" height="12" rx="1.8"/>';
+    return '<g transform="' + vals[0] + '">' + shape
+      + '<animateTransform attributeName="transform" type="translate" dur="' + dur
+      + '" repeatCount="indefinite" calcMode="spline" keyTimes="0;.125;.25;.375;.5;.625;.75;.875;1"'
+      + ' keySplines=".42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1"'
+      + ' values="' + vals.join(';') + '"/></g>';
+  }
+  function equipSvg() {
+    const e = spec.equip;
+    const edz = (angle === 'lado' || angle === 'diagonal') ? 5.2 : 0;
+    if (e === 'db') return dumbbell((F) => V.add(F.wrL, [0, 0, -edz])) + dumbbell((F) => V.add(F.wrR, [0, 0, edz]));
+    if (e === 'dbR') return dumbbell((F) => V.add(F.wrR, [0, 0, edz]));
+    if (e === 'goblet') return dumbbell((F) => V.lerp(F.wrL, F.wrR, 0.5));
+    if (e === 'bar' || e === 'barback' || e === 'handle') {
+      const mid = (F) => V.lerp(F.wrL, F.wrR, 0.5);
+      const half = e === 'handle' ? 12 : 40;
+      const endL = (F) => { const m = mid(F); return [-half, m[1], m[2]]; };
+      const endR = (F) => { const m = mid(F); return [half, m[1], m[2]]; };
+      let s = '';
+      if (spec.cable) s += seg(() => spec.cable, mid, 'mq-cable', 2.2);
+      s += seg(endL, endR, 'mq-dbbar', 3.4);
+      if (angle === 'lado') {
+        s += dot((F) => [18, mid(F)[1], mid(F)[2] + edz], 'mq-weight', e === 'handle' ? 3.2 : 6.4)
+          + dot((F) => [18, mid(F)[1], mid(F)[2] + edz], 'mq-dbhub', 2.2);
+      } else {
+        s += dumbbell(endL) + dumbbell(endR);
+      }
+      return s;
     }
-    if (id.indexOf('press-hombro') === 0) {
-      return fHead(50, 18) + fTorso(50, 28, 52, 15, muscle('M38 32 L62 32')) + legsStraight
-        + anim('mq-a-up',
-            P('M36 32 L24 38 L24 24') + P('M64 32 L76 38 L76 24', 'mq-line mq-far')
-            + hand(24, 22) + hand(76, 22) + db(24, 18) + db(76, 18));
-    }
-    if (id === 'jalon') {
-      return '<rect class="mq-prop-fill" x="34" y="70" width="32" height="6" rx="3"/>'
-        + L(50, 76, 50, 90, 'mq-prop') + L(50, 4, 50, 14, 'mq-prop')
-        + fHead(50, 34) + fTorso(50, 44, 66, 15, muscle('M39 50 L61 50'))
-        + P('M43 72 L32 78 L32 88') + P('M57 72 L68 78 L68 88', 'mq-line mq-far') + shoe(32, 90) + shoe(68, 90)
-        + anim('mq-a-pulldown',
-            P('M36 48 L20 34 L16 18') + P('M64 48 L80 34 L84 18', 'mq-line mq-far')
-            + hand(16, 16) + hand(84, 16) + barbell(50, 14, 36));
-    }
-    if (id === 'remo-maquina') {
-      return '<rect class="mq-prop-fill" x="34" y="70" width="32" height="6" rx="3"/>' + L(50, 76, 50, 90, 'mq-prop')
-        + fHead(50, 30) + fTorso(50, 40, 64, 15, muscle('M39 47 L61 47'))
-        + P('M43 70 L32 78 L32 88') + P('M57 70 L68 78 L68 88', 'mq-line mq-far') + shoe(32, 90) + shoe(68, 90)
-        + anim('mq-a-rowfront',
-            P('M36 44 L24 56 L36 62') + P('M64 44 L76 56 L64 62', 'mq-line mq-far')
-            + hand(38, 62) + hand(62, 62) + L(36, 62, 64, 62, 'mq-dbbar'));
-    }
-    if (id === 'remo-mancuerna') {
-      return '<rect class="mq-prop-fill" x="62" y="56" width="26" height="6" rx="3"/>'
-        + L(68, 62, 68, 90, 'mq-prop') + L(84, 62, 84, 90, 'mq-prop')
-        + fHead(42, 26) + fTorso(44, 36, 58, 14, muscle('M34 43 L54 43'))
-        + P('M38 64 L34 76 L33 88') + P('M52 64 L66 70 L66 88', 'mq-line mq-far') + shoe(33, 90) + shoe(66, 90)
-        + P('M57 40 L72 54') + hand(73, 56)
-        + anim('mq-a-rowup', P('M31 40 L24 58 L26 72') + hand(26, 74) + db(26, 78));
-    }
-    if (id.indexOf('curl') === 0) {
-      return fHead(50, 16) + fTorso(50, 26, 50, 15) + legsStraight
-        + L(36, 30, 28, 48) + L(64, 30, 72, 48, 'mq-line mq-far')
-        + muscle('M33 36 L29 45') + muscle('M67 36 L71 45')
-        + anim('mq-a-curl', P('M28 48 L26 66') + hand(26, 68) + db(26, 72), '28px 48px')
-        + anim('mq-a-curl-r', P('M72 48 L74 66', 'mq-line mq-far') + hand(74, 68) + db(74, 72), '72px 48px');
-    }
-    if (id.indexOf('sentadilla') === 0) {
-      const chair = id === 'sentadilla-silla' ? '<rect class="mq-prop-fill" x="30" y="64" width="40" height="6" rx="3"/>' : '';
-      const load = id === 'sentadilla' ? barbell(50, 24, 34)
-        : id === 'sentadilla-goblet' ? db(50, 44) : '';
-      const arms = id === 'sentadilla' ? P('M36 34 L20 28') + P('M64 34 L80 28', 'mq-line mq-far') + hand(18, 27) + hand(82, 27)
-        : id === 'sentadilla-goblet' ? P('M36 36 L44 48 L48 44') + P('M64 36 L56 48 L52 44', 'mq-line mq-far')
-        : P('M36 36 L24 46') + P('M64 36 L76 46', 'mq-line mq-far') + hand(23, 48) + hand(77, 48);
-      return chair
-        + P('M42 62 L30 72 L32 88') + P('M58 62 L70 72 L68 88', 'mq-line mq-far') + shoe(32, 90) + shoe(68, 90)
-        + muscle('M36 66 L31 76') + muscle('M64 66 L69 76')
-        + anim('mq-a-squat', fHead(50, 16) + fTorso(50, 26, 52, 15) + arms + load);
-    }
-    if (id.indexOf('peso-muerto') === 0) {
-      const load = id === 'peso-muerto-rumano' ? barbell(50, 74, 32) : db(28, 76) + db(72, 76);
-      return legsStraight + muscle('M41 66 L40 80') + muscle('M59 66 L60 80')
-        + anim('mq-a-hingefront',
-            fHead(50, 20) + fTorso(50, 30, 52, 15)
-            + P('M36 34 L28 54 L28 70') + P('M64 34 L72 54 L72 70', 'mq-line mq-far')
-            + hand(28, 72) + hand(72, 72) + load);
-    }
-    if (id === 'puente') {
-      return fHead(50, 82)
-        + P('M38 84 L24 88') + P('M62 84 L76 88', 'mq-line mq-far') + hand(22, 88) + hand(78, 88)
-        + anim('mq-a-bridge',
-            fTorso(50, 58, 76, 14, muscle('M40 66 L60 66'))
-            + P('M42 62 L34 46 L34 88') + P('M58 62 L66 46 L66 88', 'mq-line mq-far')
-            + shoe(34, 90) + shoe(66, 90));
-    }
-    if (id === 'prensa') {
-      return '<rect class="mq-prop-fill" x="18" y="10" width="64" height="12" rx="4"/>'
-        + anim('mq-a-legpress',
-            shoe(36, 26) + shoe(64, 26)
-            + P('M36 28 L28 48 L42 62') + P('M64 28 L72 48 L58 62', 'mq-line mq-far')
-            + muscle('M32 40 L40 56') + muscle('M68 40 L60 56'))
-        + fTorso(50, 58, 76, 14) + fHead(50, 85);
-    }
-    if (id.indexOf('zancada') === 0) {
-      return P('M46 60 L40 74 L40 88') + P('M56 60 L66 72 L76 86', 'mq-line mq-far')
-        + shoe(40, 90) + shoe(78, 88) + muscle('M43 64 L41 76')
-        + anim('mq-a-lunge', fHead(50, 14) + fTorso(50, 24, 50, 15)
-            + P('M36 28 L28 48') + P('M64 28 L72 48', 'mq-line mq-far')
-            + hand(28, 50) + hand(72, 50) + (hasDb ? db(28, 54) + db(72, 54) : ''));
-    }
-    if (id === 'flexiones' || id.indexOf('plancha') === 0 || id === 'remo-mesa') {
-      const table = id === 'remo-mesa'
-        ? '<rect class="mq-prop-fill" x="10" y="18" width="80" height="6" rx="3"/>'
-          + L(16, 24, 16, 90, 'mq-prop') + L(84, 24, 84, 90, 'mq-prop') : '';
-      const arms = id === 'remo-mesa'
-        ? P('M34 42 L28 26') + P('M66 42 L72 26', 'mq-line mq-far') + hand(28, 24) + hand(72, 24)
-        : id === 'flexiones'
-          ? P('M34 42 L24 62 L24 86') + P('M66 42 L76 62 L76 86', 'mq-line mq-far') + hand(24, 88) + hand(76, 88)
-          : P('M34 42 L28 66 L28 84 L40 84') + P('M66 42 L72 66 L72 84 L60 84', 'mq-line mq-far');
-      return table + anim(id === 'flexiones' ? 'mq-a-pushupfront' : 'mq-a-plankfront',
-          fHead(50, 28) + fTorso(50, 38, 62, 17, '<ellipse class="mq-muscle-fill" cx="50" cy="54" rx="9" ry="7"/>')
-          + arms
-          + P('M44 68 L38 88') + P('M56 68 L62 88', 'mq-line mq-far') + shoe(38, 90) + shoe(62, 90));
-    }
-    return fHead(50, 16) + fTorso(50, 26, 50, 15) + legsStraight
-      + anim('mq-a-lunge', P('M36 30 L26 50') + P('M64 30 L74 50', 'mq-line mq-far')
-        + hand(26, 52) + hand(74, 52) + (hasDb ? db(26, 56) + db(74, 56) : ''));
+    return '';
   }
 
-  /* ---------- Vista de lado (poses por ejercicio) ---------- */
-  function sideBody() {
-    switch (ex.id) {
-      case 'press-banca': case 'press-suelo': {
-        const bench = ex.id === 'press-banca';
-        const y = bench ? 64 : 78;
-        return (bench ? '<rect class="mq-prop-fill" x="10" y="68" width="58" height="6" rx="3"/>'
-            + L(20, 74, 20, 90, 'mq-prop') + L(58, 74, 58, 90, 'mq-prop') : '')
-          + head(20, y - 2, -1)
-          + L(28, y, 56, y) + top(30, y, 44, y) + muscle('M34 ' + (y - 3) + ' L44 ' + (y - 3))
-          + P('M56 ' + y + ' L70 ' + (y - 12) + ' L74 88') + shoe(76, 90)
-          + P('M56 ' + y + ' L66 ' + (y - 8) + ' L68 88', 'mq-line mq-far') + shoe(70, 90)
-          + anim('mq-a-press',
-              L(38, y - 1, 38, y - 20) + L(44, y - 1, 44, y - 20, 'mq-line mq-far')
-              + hand(38, y - 21) + hand(44, y - 21)
-              + (bench ? barbell(41, y - 24, 24) : db(38, y - 25) + db(47, y - 25)));
-      }
-      case 'press-hombro': case 'press-hombro-casa': {
-        return head(50, 24, 1) + L(50, 32, 50, 58) + top(50, 34, 50, 47) + muscle('M44 36 L56 36')
-          + P('M50 58 L41 88') + P('M50 58 L60 88', 'mq-line mq-far') + shoe(43, 90) + shoe(62, 90)
-          + anim('mq-a-up',
-              P('M50 38 L36 44 L36 30') + P('M50 38 L64 44 L64 30', 'mq-line mq-far')
-              + hand(36, 28) + hand(64, 28) + db(36, 24) + db(64, 24));
-      }
-      case 'flexiones': {
-        return anim('mq-a-pushup',
-            head(22, 46, -1) + L(30, 50, 60, 63) + top(32, 51, 45, 56) + muscle('M34 54 L44 58')
-            + P('M60 63 L88 84') + P('M60 63 L84 86', 'mq-line mq-far') + shoe(90, 86, -30), '88px 86px')
-          + P('M32 52 L32 74 L34 88') + P('M38 54 L38 74 L40 88', 'mq-line mq-far')
-          + hand(35, 89) + hand(41, 89);
-      }
-      case 'jalon': {
-        return '<rect class="mq-prop-fill" x="32" y="66" width="32" height="6" rx="3"/>' + L(48, 72, 48, 90, 'mq-prop')
-          + L(50, 6, 50, 16, 'mq-prop')
-          + head(50, 36, 1) + L(50, 44, 50, 66) + top(50, 46, 50, 58) + muscle('M44 50 L56 50')
-          + P('M50 66 L68 66 L68 88') + P('M50 66 L63 68 L63 88', 'mq-line mq-far') + shoe(70, 90) + shoe(65, 90)
-          + anim('mq-a-pulldown',
-              P('M50 48 L34 34 L30 20') + P('M50 48 L66 34 L70 20', 'mq-line mq-far')
-              + hand(29, 18) + hand(71, 18) + barbell(50, 16, 27));
-      }
-      case 'remo-maquina': {
-        return '<rect class="mq-prop-fill" x="28" y="68" width="32" height="6" rx="3"/>' + L(44, 74, 44, 90, 'mq-prop')
-          + head(42, 34, 1) + L(44, 42, 48, 66) + top(44, 44, 46, 56) + muscle('M40 48 L50 50')
-          + P('M48 66 L72 70 L82 88') + P('M48 66 L68 74 L76 88', 'mq-line mq-far') + shoe(84, 90) + shoe(78, 90)
-          + anim('mq-a-row',
-              P('M45 47 L62 52 L76 50') + P('M45 47 L60 57 L72 56', 'mq-line mq-far')
-              + hand(77, 50) + L(76, 50, 94, 44, 'mq-prop'));
-      }
-      case 'remo-mancuerna': {
-        return '<rect class="mq-prop-fill" x="64" y="56" width="26" height="6" rx="3"/>'
-          + L(72, 62, 72, 90, 'mq-prop') + L(84, 62, 84, 90, 'mq-prop')
-          + head(30, 34, 1) + L(37, 40, 58, 56) + top(39, 42, 49, 49) + muscle('M41 44 L50 50')
-          + P('M58 56 L70 72 L70 88') + shoe(72, 90)
-          + P('M58 56 L46 76 L44 88', 'mq-line mq-far') + shoe(46, 90)
-          + L(40, 44, 72, 57) + hand(73, 57)
-          + anim('mq-a-rowup', P('M42 46 L40 66 L42 80') + hand(42, 82) + db(42, 85));
-      }
-      case 'remo-mesa': {
-        return '<rect class="mq-prop-fill" x="12" y="33" width="80" height="6" rx="3"/>' + L(84, 39, 84, 90, 'mq-prop')
-          + anim('mq-a-table',
-              head(26, 52, -1) + L(34, 55, 62, 68) + top(36, 56, 48, 61) + muscle('M38 59 L47 63')
-              + P('M62 68 L90 86') + P('M62 68 L86 88', 'mq-line mq-far') + shoe(92, 88, -30), '90px 88px')
-          + P('M38 57 L40 40') + P('M44 59 L48 40', 'mq-line mq-far') + hand(40, 38) + hand(48, 38);
-      }
-      case 'curl-biceps': case 'curl-casa': {
-        return head(50, 20, 1) + L(50, 28, 50, 56) + top(50, 30, 50, 44)
-          + P('M50 56 L42 88') + P('M50 56 L59 88', 'mq-line mq-far') + shoe(44, 90) + shoe(61, 90)
-          + L(50, 34, 38, 52) + L(50, 34, 62, 52, 'mq-line mq-far')
-          + muscle('M45 39 L40 48') + muscle('M55 39 L60 48')
-          + anim('mq-a-curl', L(38, 52, 36, 70) + hand(36, 72) + db(36, 76), '38px 52px')
-          + anim('mq-a-curl', L(62, 52, 64, 70, 'mq-line mq-far') + hand(64, 72) + db(64, 76), '62px 52px');
-      }
-      case 'sentadilla': case 'sentadilla-goblet': case 'sentadilla-silla': {
-        const chair = ex.id === 'sentadilla-silla'
-          ? '<rect class="mq-prop-fill" x="12" y="60" width="24" height="6" rx="3"/>'
-            + L(18, 66, 18, 90, 'mq-prop') + L(30, 66, 30, 90, 'mq-prop') : '';
-        const load = ex.id === 'sentadilla' ? barbell(44, 28, 22)
-          : ex.id === 'sentadilla-goblet' ? db(57, 44) : '';
-        const arms = ex.id === 'sentadilla' ? P('M46 40 L34 30') + P('M46 40 L56 30', 'mq-line mq-far') + hand(33, 29) + hand(57, 29)
-          : ex.id === 'sentadilla-goblet' ? P('M48 42 L56 48 L56 40') + hand(56, 39)
-          : P('M48 42 L70 44') + P('M48 42 L68 50', 'mq-line mq-far') + hand(71, 44) + hand(69, 51);
-        return chair
-          + P('M44 62 L62 70 L62 88') + P('M44 62 L56 72 L56 88', 'mq-line mq-far')
-          + shoe(64, 90) + shoe(58, 90) + muscle('M50 65 L60 70')
-          + anim('mq-a-squat',
-              head(42, 24, 1) + L(44, 32, 44, 62) + top(44, 34, 44, 48) + arms + load);
-      }
-      case 'peso-muerto-rumano': case 'peso-muerto-manc': {
-        const load = ex.id === 'peso-muerto-rumano' ? barbell(34, 74, 20) : db(29, 77) + db(41, 77);
-        return P('M58 56 L56 74 L56 88') + P('M58 56 L64 74 L64 88', 'mq-line mq-far')
-          + shoe(58, 90) + shoe(66, 90) + muscle('M57 62 L56 76')
-          + anim('mq-a-hinge',
-              head(28, 32, -1) + L(35, 37, 58, 56) + top(37, 39, 47, 47) + muscle('M48 47 L56 54')
-              + P('M38 42 L34 70') + P('M42 45 L40 70', 'mq-line mq-far')
-              + hand(34, 72) + hand(40, 72) + load, '58px 56px');
-      }
-      case 'puente': {
-        return head(18, 78, -1) + L(26, 80, 44, 80) + top(28, 80, 39, 80)
-          + P('M62 68 L74 66 L76 88') + P('M62 70 L70 72 L70 88', 'mq-line mq-far')
-          + shoe(78, 90) + shoe(72, 90)
-          + anim('mq-a-bridge', L(44, 80, 62, 68) + muscle('M50 76 L60 69') + P('M30 81 L46 86') + hand(47, 86));
-      }
-      case 'prensa': {
-        return '<path class="mq-prop-fill" d="M14 42 L36 74 L50 74 L28 42 z"/>'
-          + '<rect class="mq-prop-fill" x="76" y="22" width="8" height="44" rx="3" transform="rotate(18 80 44)"/>'
-          + head(26, 40, 1) + L(30, 47, 40, 68) + top(31, 49, 36, 59)
-          + anim('mq-a-legpress',
-              P('M40 68 L60 56 L80 50') + P('M40 68 L57 63 L76 58', 'mq-line mq-far')
-              + muscle('M48 62 L59 56') + shoe(82, 49, 18) + shoe(78, 57, 18));
-      }
-      case 'zancadas': case 'zancada-sin': {
-        return P('M50 58 L66 68 L66 88') + P('M50 58 L34 72 L24 86', 'mq-line mq-far')
-          + shoe(68, 90) + shoe(22, 88) + muscle('M56 62 L64 67')
-          + anim('mq-a-lunge',
-              head(50, 20, 1) + L(50, 28, 50, 58) + top(50, 30, 50, 44)
-              + P('M50 34 L40 56') + P('M50 34 L60 56', 'mq-line mq-far')
-              + hand(40, 58) + hand(60, 58) + (hasDb ? db(40, 62) + db(60, 62) : ''));
-      }
-      case 'plancha': case 'plancha-casa': case 'plancha-sin': {
-        return anim('mq-a-plank',
-            head(20, 54, -1) + L(28, 57, 60, 64) + top(30, 58, 43, 61) + muscle('M36 61 L50 64')
-            + P('M60 64 L90 82') + P('M60 64 L86 86', 'mq-line mq-far') + shoe(92, 84, -30), '90px 84px')
-          + P('M32 59 L32 80 L18 85') + P('M38 60 L38 80 L26 85', 'mq-line mq-far')
-          + hand(17, 86) + hand(25, 86);
-      }
-      default: {
-        return head(50, 20, 1) + L(50, 28, 50, 56) + top(50, 30, 50, 44)
-          + P('M50 56 L42 88') + P('M50 56 L59 88', 'mq-line mq-far') + shoe(44, 90) + shoe(61, 90)
-          + anim('mq-a-lunge', P('M50 34 L36 54') + P('M50 34 L64 54', 'mq-line mq-far')
-            + hand(36, 56) + hand(64, 56) + (hasDb ? db(36, 60) + db(64, 60) : ''));
-      }
-    }
+  /* ---------- Cuerpo ---------- */
+  function limb(side) { // side: 'L' lejos, 'R' cerca
+    const sh = 'sh' + side, el = 'el' + side, wr = 'wr' + side;
+    const hip = 'hip' + side, kn = 'kn' + side, an = 'an' + side, toe = 'toe' + side;
+    const far = side === 'L' ? ' mq-far2' : '';
+    // Separación visual de extremidades en perfil/diagonal (no cambia la postura)
+    const dz = (angle === 'lado' || angle === 'diagonal') ? (side === 'R' ? 5.2 : -5.2) : 0;
+    const J = (k) => (F) => V.add(F[k], [0, 0, dz]);
+    let s = '';
+    s += seg(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
+    s += segPart(J(hip), J(kn), 0, 0.45, 'mq-shortsline' + far, 9); // pantalón
+    s += seg(J(kn), J(an), 'mq-skin' + far, 6.4);                     // pierna
+    s += seg(J(an), J(toe), 'mq-shoeline' + far, 5);                  // zapatilla
+    s += seg(J(sh), J(el), 'mq-skin' + far, 6.8);                       // brazo
+    s += segPart(J(sh), J(el), 0, 0.42, (female ? 'mq-sleeve-top' : 'mq-sleeve') + far, 8);
+    s += seg(J(el), J(wr), 'mq-skin' + far, 5.8);                     // antebrazo
+    s += dot(J(kn), 'mq-joint2' + far, 3) + dot(J(el), 'mq-joint2' + far, 2.8);
+    s += dot(J(wr), 'mq-hand' + far, 3.3);
+    return s;
   }
-
-  if (angle === 'arriba') body = topBody();
-  else if (angle === 'frente') body = frontBody();
-  else if (angle === 'diagonal') {
-    body = '<polygon class="mq-floor-diag" points="6,90 62,90 96,78 40,78"/>'
-      + '<g transform="translate(8 2) scale(0.84 0.97) skewY(-2.5)">' + sideBody() + '</g>';
-  } else body = sideBody();
-
-  const angleLabel = angle === 'arriba' ? 'desde arriba' : angle === 'frente' ? 'de frente' : angle === 'diagonal' ? 'en diagonal' : 'de lado';
-  // En planta no hay línea de suelo: se dibuja el suelo visto desde arriba
+  function muscleSvg() {
+    const m = spec.muscle;
+    const segM = (a, b, from, to) => segPart(a, b, from || 0.08, to || 0.92, 'mq-muscle2', 5.2);
+    if (m === 'chest') return segM((F) => F.shL, (F) => F.shR, 0.12, 0.88)
+      + segM((F) => F.chest, (F) => F.pel, 0, 0.3);
+    if (m === 'back') return segM((F) => F.chest, (F) => F.pel, 0.05, 0.75);
+    if (m === 'shoulder') return segM((F) => F.shR, (F) => F.elR, 0, 0.45) + segM((F) => F.shL, (F) => F.elL, 0, 0.45);
+    if (m === 'biceps') return segM((F) => F.shR, (F) => F.elR, 0.15, 0.8) + segM((F) => F.shL, (F) => F.elL, 0.15, 0.8);
+    if (m === 'thigh') return segM((F) => F.hipR, (F) => F.knR, 0.1, 0.85) + segM((F) => F.hipL, (F) => F.knL, 0.1, 0.85);
+    if (m === 'ham') return segM((F) => F.hipR, (F) => F.knR, 0.05, 0.9) + segM((F) => F.pel, (F) => F.chest, 0, 0.25);
+    if (m === 'glute') return segM((F) => F.hipL, (F) => F.hipR, 0.05, 0.95);
+    if (m === 'core') return segM((F) => F.chest, (F) => F.pel, 0.3, 0.95);
+    return '';
+  }
+  function headSvg() {
+    const back = (F) => V.norm(V.sub(F.pel, F.chest));
+    let s = seg((F) => F.chest, (F) => F.head, 'mq-skin', 7.5); // cuello
+    if (female) { // coleta hacia la espalda
+      s += seg((F) => V.add(F.head, V.mul(back(F), 6)),
+               (F) => V.add(V.add(F.head, V.mul(back(F), 13)), [0, -7, 0]), 'mq-hairline', 5.5);
+    }
+    s += dot((F) => V.add(F.head, V.mul(back(F), 2.5)), 'mq-hair', 6.9);
+    s += dot((F) => F.head, 'mq-head', 6.7);
+    if (angle === 'lado' || angle === 'diagonal') {
+      s += dot((F) => V.add(F.head, [0, 1, 4.6]), 'mq-eye', 1.25);
+    } else if (angle === 'frente') {
+      s += dot((F) => V.add(F.head, [-3, 1, 0]), 'mq-eye', 1.25)
+         + dot((F) => V.add(F.head, [3, 1, 0]), 'mq-eye', 1.25);
+    }
+    return s;
+  }
   const backdrop = angle === 'arriba'
     ? '<rect class="mq-planfloor" x="2" y="2" width="96" height="96" rx="8"/>'
-      + L(2, 26, 98, 26, 'mq-plangrid') + L(2, 50, 98, 50, 'mq-plangrid') + L(2, 74, 98, 74, 'mq-plangrid')
-      + L(26, 2, 26, 98, 'mq-plangrid') + L(50, 2, 50, 98, 'mq-plangrid') + L(74, 2, 74, 98, 'mq-plangrid')
-      + '<ellipse class="mq-shadow" cx="50" cy="52" rx="36" ry="40"/>'
-    : scene + ground;
+      + [26, 50, 74].map((v) => '<line class="mq-plangrid" x1="2" y1="' + v + '" x2="98" y2="' + v + '"/>'
+        + '<line class="mq-plangrid" x1="' + v + '" y1="2" x2="' + v + '" y2="98"/>').join('')
+    : '<rect class="mq-scene" x="0" y="0" width="100" height="100"/>'
+      + (angle === 'diagonal'
+        ? '<polygon class="mq-floor-diag" points="2,98 70,98 98,84 30,84"/>'
+        : '<rect class="mq-floor" x="0" y="93" width="100" height="7"/>'
+          + '<line class="mq-ground" x1="2" y1="93" x2="98" y2="93"/>');
+  const shadow = angle === 'arriba' ? ''
+    : '<ellipse class="mq-shadow" cx="50" cy="94.5" rx="38" ry="3"/>';
+  const torso = seg((F) => F.pel, (F) => F.chest, female ? 'mq-torso-top' : 'mq-torso', 12.5)
+    + seg((F) => F.hipL, (F) => F.hipR, 'mq-shortsline', 11);
+  const body = propsSvg() + shadow + limb('L') + torso + muscleSvg() + headSvg() + limb('R') + equipSvg();
+  const angleLabel = angle === 'arriba' ? 'desde arriba' : angle === 'frente' ? 'de frente'
+    : angle === 'diagonal' ? 'en diagonal' : 'de lado';
   return '<svg class="mannequin mq-' + ex.type + ' mq-angle-' + angle + (big ? ' big' : '')
     + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado ' + angleLabel + ': ' + esc(ex.name) + '">'
     + backdrop + body + '</svg>';
@@ -890,13 +741,15 @@ function exerciseModal(id, onClose) {
     + '<button class="btn btn-block btn-big" id="mqClose2" type="button">Cerrar</button>', 'exercise-modal');
   const draw = () => {
     $('#mqWrap').innerHTML = mannequin(e, true, angle);
-    if (paused) $('#mqWrap svg').classList.add('mq-paused');
+    const svg = $('#mqWrap svg');
+    if (paused && svg.pauseAnimations) svg.pauseAnimations();
     $$('[data-angle]').forEach((b) => b.classList.toggle('btn-primary', b.dataset.angle === angle));
   };
   $$('[data-angle]').forEach((b) => b.onclick = () => { angle = b.dataset.angle; draw(); });
   $('#mqPause').onclick = () => {
     paused = !paused;
-    $('#mqWrap svg').classList.toggle('mq-paused', paused);
+    const svg = $('#mqWrap svg');
+    if (svg.pauseAnimations) { if (paused) svg.pauseAnimations(); else svg.unpauseAnimations(); }
     $('#mqPause').textContent = paused ? '▶ Seguir' : '⏸ Pausar';
   };
   const close = () => { if (onClose) onClose(); else closeModal(); };
