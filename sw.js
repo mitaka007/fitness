@@ -1,5 +1,5 @@
 /* Service worker — ELDOMTECS Salud (PWA local-first) */
-const CACHE = 'eldomtecs-salud-v2';
+const CACHE = 'eldomtecs-salud-v3';
 const ASSETS = [
   './',
   'index.html',

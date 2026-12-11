@@ -125,167 +125,334 @@ function progressionAdvice(ex) {
 }
 
 /* ---------------- Maniquí animado (SVG + CSS) ----------------
-   Pose de perfil reconocible por ejercicio, con un grupo en movimiento
-   amplio en bucle. La clase mq-paused detiene todas las animaciones. */
-function mannequin(ex, big) {
+   Cuerpo completo con ropa, articulaciones y equipamiento. Tres ángulos:
+   «lado» (pose de perfil por ejercicio), «diagonal» (perfil con
+   perspectiva) y «frente» (vista frontal simétrica por patrón de
+   movimiento). En naranja se resaltan los músculos principales.
+   La clase mq-paused detiene todas las animaciones. */
+function mannequin(ex, big, angle) {
   const female = S.profile && S.profile.sex === 'mujer';
-  const L = (x1, y1, x2, y2, cls) => '<line class="' + (cls || 'mq-line') + '" x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '"/>';
-  const P = (d, cls) => '<path class="' + (cls || 'mq-line') + '" d="' + d + '"/>';
+  angle = angle || 'lado';
+  const joints = (pts, cls) => (cls && cls.indexOf('mq-line') === -1 && cls) ? ''
+    : pts.map((p) => '<circle class="mq-joint" cx="' + p[0] + '" cy="' + p[1] + '" r="2.4"/>').join('');
+  const L = (x1, y1, x2, y2, cls) => '<line class="' + (cls || 'mq-line') + '" x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '"/>'
+    + joints([[x1, y1], [x2, y2]], cls);
+  const P = (d, cls) => {
+    const pts = [];
+    const re = /[ML]\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/g; let m;
+    while ((m = re.exec(d))) pts.push([m[1], m[2]]);
+    return '<path class="' + (cls || 'mq-line') + '" d="' + d + '"/>' + joints(pts, cls);
+  };
+  const hand = (cx, cy) => '<circle class="mq-hand" cx="' + cx + '" cy="' + cy + '" r="3.2"/>';
+  const shoe = (cx, cy, dir) => '<ellipse class="mq-shoe" cx="' + cx + '" cy="' + cy + '" rx="5.5" ry="2.6"'
+    + (dir ? ' transform="rotate(' + dir + ' ' + cx + ' ' + cy + ')"' : '') + '/>';
   const head = (cx, cy, dir) => {
     const d = dir || 1;
     const hair = female
       ? '<circle class="mq-hair" cx="' + (cx - 8 * d) + '" cy="' + (cy - 5) + '" r="4.5"/>'
         + '<path class="mq-hair" d="M' + (cx - 8 * d) + ' ' + (cy - 4) + ' q' + (-7 * d) + ' 8 ' + (-4 * d) + ' 18 l' + (5 * d) + ' 0 q' + (-1 * d) + ' -11 ' + (3 * d) + ' -16 z"/>'
       : '';
-    return hair + '<circle class="mq-head" cx="' + cx + '" cy="' + cy + '" r="8"/>';
+    return hair
+      + '<circle class="mq-head" cx="' + cx + '" cy="' + cy + '" r="8.5"/>'
+      + '<path class="mq-haircap" d="M' + (cx - 8.5) + ' ' + (cy - 1) + ' a8.5 8.5 0 0 1 17 0 l0 -2.5 a8.5 6.5 0 0 0 -17 0 z"/>'
+      + '<circle class="mq-eye" cx="' + (cx + 3.5 * d) + '" cy="' + (cy + 1) + '" r="1.3"/>';
   };
-  const top = (x1, y1, x2, y2) => female ? L(x1, y1, x2, y2, 'mq-top') : '';
-  const db = (cx, cy) => '<g class="mq-db">' + L(cx - 6, cy, cx + 6, cy, 'mq-dbbar')
-    + '<circle class="mq-weight" cx="' + (cx - 7) + '" cy="' + cy + '" r="4.6"/>'
-    + '<circle class="mq-weight" cx="' + (cx + 7) + '" cy="' + cy + '" r="4.6"/></g>';
+  const top = (x1, y1, x2, y2) => L(x1, y1, x2, y2, female ? 'mq-top' : 'mq-shirt');
+  const db = (cx, cy) => '<g class="mq-db">' + L(cx - 7, cy, cx + 7, cy, 'mq-dbbar')
+    + '<rect class="mq-weight" x="' + (cx - 11) + '" y="' + (cy - 6) + '" width="5" height="12" rx="2"/>'
+    + '<rect class="mq-weight" x="' + (cx + 6) + '" y="' + (cy - 6) + '" width="5" height="12" rx="2"/></g>';
   const barbell = (cx, cy, half) => '<g class="mq-db">' + L(cx - half, cy, cx + half, cy, 'mq-dbbar')
-    + '<circle class="mq-weight" cx="' + (cx - half) + '" cy="' + cy + '" r="6"/>'
-    + '<circle class="mq-weight" cx="' + (cx + half) + '" cy="' + cy + '" r="6"/></g>';
-  const ground = L(4, 90, 96, 90, 'mq-ground');
+    + '<rect class="mq-weight" x="' + (cx - half - 3) + '" y="' + (cy - 8) + '" width="6" height="16" rx="2"/>'
+    + '<rect class="mq-weight" x="' + (cx + half - 3) + '" y="' + (cy - 8) + '" width="6" height="16" rx="2"/></g>';
+  const ground = '<rect class="mq-floor" x="0" y="90" width="100" height="10"/>'
+    + L(4, 90, 96, 90, 'mq-ground')
+    + '<ellipse class="mq-shadow" cx="50" cy="92" rx="34" ry="3"/>';
+  const scene = '<rect class="mq-scene" x="0" y="0" width="100" height="100"/>'
+    + '<circle class="mq-decor" cx="86" cy="14" r="10"/><circle class="mq-decor" cx="12" cy="22" r="6"/>';
   const anim = (cls, inner, origin) => '<g class="mq-move ' + cls + '"'
     + (origin ? ' style="transform-origin:' + origin + '"' : '') + '>' + inner + '</g>';
+  const muscle = (d) => '<path class="mq-muscle" d="' + d + '"/>';
   const hasDb = ex.unit === 'mancuerna';
   let body = '';
 
-  switch (ex.id) {
-    case 'press-banca': case 'press-suelo': {
-      const bench = ex.id === 'press-banca';
-      const y = bench ? 64 : 78; // altura del torso tumbado
-      body = (bench ? L(12, 70, 66, 70, 'mq-prop') + L(20, 70, 20, 90, 'mq-prop') + L(58, 70, 58, 90, 'mq-prop') : '')
-        + head(20, y - 2, -1)
-        + L(28, y, 56, y) + top(30, y, 42, y)
-        + P('M56 ' + y + ' L70 ' + (y - 12) + ' L74 90')           // muslo + pierna, pies en el suelo
-        + P('M56 ' + y + ' L66 ' + (y - 8) + ' L68 90', 'mq-line mq-far')
+  /* ---------- Vista de frente (simétrica, por patrón) ---------- */
+  function frontBody() {
+    const fHead = (cx, cy) => (female
+        ? '<path class="mq-hair" d="M' + (cx + 7) + ' ' + (cy - 6) + ' q9 4 7 20 l-5 0 q1 -12 -4 -16 z"/>'
+          + '<circle class="mq-hair" cx="' + (cx + 7) + '" cy="' + (cy - 7) + '" r="4"/>'
+        : '')
+      + '<circle class="mq-head" cx="' + cx + '" cy="' + cy + '" r="9"/>'
+      + '<path class="mq-haircap" d="M' + (cx - 9) + ' ' + (cy - 1) + ' a9 9 0 0 1 18 0 l0 -3 a9 7 0 0 0 -18 0 z"/>'
+      + '<circle class="mq-eye" cx="' + (cx - 3.2) + '" cy="' + (cy + 1.5) + '" r="1.3"/>'
+      + '<circle class="mq-eye" cx="' + (cx + 3.2) + '" cy="' + (cy + 1.5) + '" r="1.3"/>'
+      + '<path class="mq-smile" d="M' + (cx - 3) + ' ' + (cy + 5) + ' q3 2.4 6 0"/>';
+    // Torso con camiseta/top, pantalón corto y resaltado opcional
+    const fTorso = (cx, sy, hy, w, hi) => '<path class="' + (female ? 'mq-top-fill' : 'mq-shirt-fill')
+      + '" d="M' + (cx - w) + ' ' + sy + ' L' + (cx + w) + ' ' + sy + ' L' + (cx + w - 4) + ' ' + hy
+      + ' L' + (cx - w + 4) + ' ' + hy + ' z"/>'
+      + '<path class="mq-shorts" d="M' + (cx - w + 3) + ' ' + hy + ' L' + (cx + w - 3) + ' ' + hy
+      + ' L' + (cx + w - 2) + ' ' + (hy + 8) + ' L' + (cx + 2) + ' ' + (hy + 8) + ' L' + cx + ' ' + (hy + 3)
+      + ' L' + (cx - 2) + ' ' + (hy + 8) + ' L' + (cx - w + 2) + ' ' + (hy + 8) + ' z"/>'
+      + (hi || '');
+    const legsStraight = P('M43 60 L41 74 L40 88') + P('M57 60 L59 74 L60 88', 'mq-line mq-far')
+      + shoe(40, 90) + shoe(60, 90);
+    const id = ex.id;
+
+    if (id === 'press-banca' || id === 'press-suelo') {
+      const bench = id === 'press-banca';
+      return (bench ? '<rect class="mq-prop-fill" x="38" y="30" width="24" height="58" rx="4"/>' : '')
+        + fHead(50, 24)
+        + fTorso(50, 34, 58, 15, '<ellipse class="mq-muscle-fill" cx="50" cy="44" rx="11" ry="6"/>')
+        + P('M42 64 L30 74 L28 88') + P('M58 64 L70 74 L72 88', 'mq-line mq-far') + shoe(28, 90) + shoe(72, 90)
         + anim('mq-a-press',
-            L(38, y - 1, 38, y - 20) + L(44, y - 1, 44, y - 20, 'mq-line mq-far')
-            + (bench ? barbell(41, y - 24, 24) : db(38, y - 24) + db(46, y - 24)));
-      break;
+            P('M36 38 L22 44 L22 28') + P('M64 38 L78 44 L78 28', 'mq-line mq-far')
+            + hand(22, 26) + hand(78, 26)
+            + (bench ? barbell(50, 24, 30) : db(22, 22) + db(78, 22)));
     }
-    case 'press-hombro': case 'press-hombro-casa': {
-      body = head(50, 24, 1) + L(50, 32, 50, 58) + top(50, 34, 50, 46)
-        + P('M50 58 L41 90') + P('M50 58 L60 90', 'mq-line mq-far')
+    if (id.indexOf('press-hombro') === 0) {
+      return fHead(50, 18) + fTorso(50, 28, 52, 15, muscle('M38 32 L62 32')) + legsStraight
         + anim('mq-a-up',
-            P('M50 38 L36 44 L36 30') + P('M50 38 L64 44 L64 30', 'mq-line mq-far')
-            + db(36, 26) + db(64, 26));
-      break;
+            P('M36 32 L24 38 L24 24') + P('M64 32 L76 38 L76 24', 'mq-line mq-far')
+            + hand(24, 22) + hand(76, 22) + db(24, 18) + db(76, 18));
     }
-    case 'flexiones': {
-      body = anim('mq-a-pushup',
-          head(22, 46, -1) + L(30, 50, 60, 63) + top(32, 51, 44, 56)
-          + P('M60 63 L88 86') + P('M60 63 L84 88', 'mq-line mq-far'), '88px 86px')
-        + P('M32 52 L32 74 L34 90') + P('M38 54 L38 74 L40 90', 'mq-line mq-far');
-      break;
-    }
-    case 'jalon': {
-      body = L(34, 68, 62, 68, 'mq-prop') + L(48, 68, 48, 90, 'mq-prop') // asiento
-        + L(50, 8, 50, 20, 'mq-prop')                                     // cable
-        + head(50, 36, 1) + L(50, 44, 50, 66) + top(50, 46, 50, 57)
-        + P('M50 66 L68 66 L68 90') + P('M50 66 L63 68 L63 90', 'mq-line mq-far')
+    if (id === 'jalon') {
+      return '<rect class="mq-prop-fill" x="34" y="70" width="32" height="6" rx="3"/>'
+        + L(50, 76, 50, 90, 'mq-prop') + L(50, 4, 50, 14, 'mq-prop')
+        + fHead(50, 34) + fTorso(50, 44, 66, 15, muscle('M39 50 L61 50'))
+        + P('M43 72 L32 78 L32 88') + P('M57 72 L68 78 L68 88', 'mq-line mq-far') + shoe(32, 90) + shoe(68, 90)
         + anim('mq-a-pulldown',
-            P('M50 48 L34 34 L30 20') + P('M50 48 L66 34 L70 20', 'mq-line mq-far')
-            + L(24, 18, 76, 18, 'mq-dbbar')
-            + '<circle class="mq-weight" cx="24" cy="18" r="4"/><circle class="mq-weight" cx="76" cy="18" r="4"/>');
-      break;
+            P('M36 48 L20 34 L16 18') + P('M64 48 L80 34 L84 18', 'mq-line mq-far')
+            + hand(16, 16) + hand(84, 16) + barbell(50, 14, 36));
     }
-    case 'remo-maquina': {
-      body = L(30, 70, 58, 70, 'mq-prop') + L(44, 70, 44, 90, 'mq-prop')
-        + head(42, 34, 1) + L(44, 42, 48, 66) + top(44, 44, 46, 55)
-        + P('M48 66 L72 70 L82 90') + P('M48 66 L68 74 L76 90', 'mq-line mq-far')
-        + anim('mq-a-row',
-            P('M45 47 L62 52 L76 50') + P('M45 47 L60 57 L72 56', 'mq-line mq-far')
-            + L(76, 50, 92, 46, 'mq-prop'));
-      break;
+    if (id === 'remo-maquina') {
+      return '<rect class="mq-prop-fill" x="34" y="70" width="32" height="6" rx="3"/>' + L(50, 76, 50, 90, 'mq-prop')
+        + fHead(50, 30) + fTorso(50, 40, 64, 15, muscle('M39 47 L61 47'))
+        + P('M43 70 L32 78 L32 88') + P('M57 70 L68 78 L68 88', 'mq-line mq-far') + shoe(32, 90) + shoe(68, 90)
+        + anim('mq-a-rowfront',
+            P('M36 44 L24 56 L36 62') + P('M64 44 L76 56 L64 62', 'mq-line mq-far')
+            + hand(38, 62) + hand(62, 62) + L(36, 62, 64, 62, 'mq-dbbar'));
     }
-    case 'remo-mancuerna': {
-      body = L(66, 58, 88, 58, 'mq-prop') + L(72, 58, 72, 90, 'mq-prop') + L(84, 58, 84, 90, 'mq-prop') // silla
-        + head(30, 34, 1) + L(37, 40, 58, 56) + top(39, 42, 48, 48)      // torso inclinado
-        + P('M58 56 L70 72 L70 90')                                       // pierna apoyada
-        + P('M58 56 L46 76 L44 90', 'mq-line mq-far')                     // pierna en el suelo
-        + L(40, 44, 72, 57)                                               // brazo de apoyo en la silla
-        + anim('mq-a-rowup', P('M42 46 L40 66 L42 80') + db(42, 84));
-      break;
+    if (id === 'remo-mancuerna') {
+      return '<rect class="mq-prop-fill" x="62" y="56" width="26" height="6" rx="3"/>'
+        + L(68, 62, 68, 90, 'mq-prop') + L(84, 62, 84, 90, 'mq-prop')
+        + fHead(42, 26) + fTorso(44, 36, 58, 14, muscle('M34 43 L54 43'))
+        + P('M38 64 L34 76 L33 88') + P('M52 64 L66 70 L66 88', 'mq-line mq-far') + shoe(33, 90) + shoe(66, 90)
+        + P('M57 40 L72 54') + hand(73, 56)
+        + anim('mq-a-rowup', P('M31 40 L24 58 L26 72') + hand(26, 74) + db(26, 78));
     }
-    case 'remo-mesa': {
-      body = L(14, 36, 90, 36, 'mq-prop') + L(84, 36, 84, 90, 'mq-prop') // mesa
-        + anim('mq-a-table',
-            head(26, 52, -1) + L(34, 55, 62, 68) + top(36, 56, 47, 61)
-            + P('M62 68 L90 88') + P('M62 68 L86 90', 'mq-line mq-far'), '90px 88px')
-        + P('M38 57 L40 40') + P('M44 59 L48 40', 'mq-line mq-far');
-      break;
+    if (id.indexOf('curl') === 0) {
+      return fHead(50, 16) + fTorso(50, 26, 50, 15) + legsStraight
+        + L(36, 30, 28, 48) + L(64, 30, 72, 48, 'mq-line mq-far')
+        + muscle('M33 36 L29 45') + muscle('M67 36 L71 45')
+        + anim('mq-a-curl', P('M28 48 L26 66') + hand(26, 68) + db(26, 72), '28px 48px')
+        + anim('mq-a-curl-r', P('M72 48 L74 66', 'mq-line mq-far') + hand(74, 68) + db(74, 72), '72px 48px');
     }
-    case 'curl-biceps': case 'curl-casa': {
-      body = head(50, 20, 1) + L(50, 28, 50, 56) + top(50, 30, 50, 43)
-        + P('M50 56 L42 90') + P('M50 56 L59 90', 'mq-line mq-far')
-        + L(50, 34, 38, 52) + L(50, 34, 62, 52, 'mq-line mq-far')
-        + anim('mq-a-curl', L(38, 52, 36, 70) + db(36, 74), '38px 52px')
-        + anim('mq-a-curl', L(62, 52, 64, 70, 'mq-line mq-far') + db(64, 74), '62px 52px');
-      break;
+    if (id.indexOf('sentadilla') === 0) {
+      const chair = id === 'sentadilla-silla' ? '<rect class="mq-prop-fill" x="30" y="64" width="40" height="6" rx="3"/>' : '';
+      const load = id === 'sentadilla' ? barbell(50, 24, 34)
+        : id === 'sentadilla-goblet' ? db(50, 44) : '';
+      const arms = id === 'sentadilla' ? P('M36 34 L20 28') + P('M64 34 L80 28', 'mq-line mq-far') + hand(18, 27) + hand(82, 27)
+        : id === 'sentadilla-goblet' ? P('M36 36 L44 48 L48 44') + P('M64 36 L56 48 L52 44', 'mq-line mq-far')
+        : P('M36 36 L24 46') + P('M64 36 L76 46', 'mq-line mq-far') + hand(23, 48) + hand(77, 48);
+      return chair
+        + P('M42 62 L30 72 L32 88') + P('M58 62 L70 72 L68 88', 'mq-line mq-far') + shoe(32, 90) + shoe(68, 90)
+        + muscle('M36 66 L31 76') + muscle('M64 66 L69 76')
+        + anim('mq-a-squat', fHead(50, 16) + fTorso(50, 26, 52, 15) + arms + load);
     }
-    case 'sentadilla': case 'sentadilla-goblet': case 'sentadilla-silla': {
-      const chair = ex.id === 'sentadilla-silla'
-        ? L(14, 62, 34, 62, 'mq-prop') + L(18, 62, 18, 90, 'mq-prop') + L(30, 62, 30, 90, 'mq-prop') : '';
-      const load = ex.id === 'sentadilla' ? barbell(44, 30, 22)
-        : ex.id === 'sentadilla-goblet' ? db(56, 44) : '';
-      const arms = ex.id === 'sentadilla' ? P('M46 40 L34 32') + P('M46 40 L56 32', 'mq-line mq-far')
-        : ex.id === 'sentadilla-goblet' ? P('M48 42 L56 48 L56 40')
-        : P('M48 42 L70 44') + P('M48 42 L68 50', 'mq-line mq-far');
-      body = chair
-        + P('M44 62 L62 70 L62 90') + P('M44 62 L56 72 L56 90', 'mq-line mq-far') // piernas flexionadas
-        + anim('mq-a-squat',
-            head(42, 24, 1) + L(44, 32, 44, 62) + top(44, 34, 44, 47) + arms + load);
-      break;
+    if (id.indexOf('peso-muerto') === 0) {
+      const load = id === 'peso-muerto-rumano' ? barbell(50, 74, 32) : db(28, 76) + db(72, 76);
+      return legsStraight + muscle('M41 66 L40 80') + muscle('M59 66 L60 80')
+        + anim('mq-a-hingefront',
+            fHead(50, 20) + fTorso(50, 30, 52, 15)
+            + P('M36 34 L28 54 L28 70') + P('M64 34 L72 54 L72 70', 'mq-line mq-far')
+            + hand(28, 72) + hand(72, 72) + load);
     }
-    case 'peso-muerto-rumano': case 'peso-muerto-manc': {
-      const load = ex.id === 'peso-muerto-rumano' ? barbell(34, 74, 20) : db(30, 76) + db(40, 76);
-      body = P('M58 56 L56 74 L56 90') + P('M58 56 L64 74 L64 90', 'mq-line mq-far')
-        + anim('mq-a-hinge',
-            head(28, 32, -1) + L(35, 37, 58, 56) + top(37, 39, 46, 46)
-            + P('M38 42 L34 70') + P('M42 45 L40 70', 'mq-line mq-far') + load, '58px 56px');
-      break;
+    if (id === 'puente') {
+      return fHead(50, 82)
+        + P('M38 84 L24 88') + P('M62 84 L76 88', 'mq-line mq-far') + hand(22, 88) + hand(78, 88)
+        + anim('mq-a-bridge',
+            fTorso(50, 58, 76, 14, muscle('M40 66 L60 66'))
+            + P('M42 62 L34 46 L34 88') + P('M58 62 L66 46 L66 88', 'mq-line mq-far')
+            + shoe(34, 90) + shoe(66, 90));
     }
-    case 'puente': {
-      body = head(18, 78, -1) + L(26, 80, 44, 80) + top(28, 80, 38, 80)
-        + P('M62 68 L74 66 L76 90') + P('M62 70 L70 72 L70 90', 'mq-line mq-far')
-        + anim('mq-a-bridge', L(44, 80, 62, 68) + P('M30 81 L46 86'));
-      break;
-    }
-    case 'prensa': {
-      body = L(16, 44, 34, 72, 'mq-prop') + L(24, 72, 52, 72, 'mq-prop')   // respaldo y asiento
-        + L(78, 26, 92, 62, 'mq-prop')                                     // plataforma
-        + head(26, 40, 1) + L(30, 47, 40, 68) + top(31, 49, 35, 58)
+    if (id === 'prensa') {
+      return '<rect class="mq-prop-fill" x="18" y="10" width="64" height="12" rx="4"/>'
         + anim('mq-a-legpress',
-            P('M40 68 L60 56 L80 52') + P('M40 68 L57 63 L76 60', 'mq-line mq-far'));
-      break;
+            shoe(36, 26) + shoe(64, 26)
+            + P('M36 28 L28 48 L42 62') + P('M64 28 L72 48 L58 62', 'mq-line mq-far')
+            + muscle('M32 40 L40 56') + muscle('M68 40 L60 56'))
+        + fTorso(50, 58, 76, 14) + fHead(50, 85);
     }
-    case 'zancadas': case 'zancada-sin': {
-      body = P('M50 58 L66 68 L66 90') + P('M50 58 L34 72 L24 88', 'mq-line mq-far') // zancada
-        + anim('mq-a-lunge',
-            head(50, 20, 1) + L(50, 28, 50, 58) + top(50, 30, 50, 43)
-            + P('M50 34 L40 56') + P('M50 34 L60 56', 'mq-line mq-far')
-            + (hasDb ? db(40, 60) + db(60, 60) : ''));
-      break;
+    if (id.indexOf('zancada') === 0) {
+      return P('M46 60 L40 74 L40 88') + P('M56 60 L66 72 L76 86', 'mq-line mq-far')
+        + shoe(40, 90) + shoe(78, 88) + muscle('M43 64 L41 76')
+        + anim('mq-a-lunge', fHead(50, 14) + fTorso(50, 24, 50, 15)
+            + P('M36 28 L28 48') + P('M64 28 L72 48', 'mq-line mq-far')
+            + hand(28, 50) + hand(72, 50) + (hasDb ? db(28, 54) + db(72, 54) : ''));
     }
-    case 'plancha': case 'plancha-casa': case 'plancha-sin': {
-      body = anim('mq-a-plank',
-          head(20, 54, -1) + L(28, 57, 60, 64) + top(30, 58, 42, 60)
-          + P('M60 64 L90 84') + P('M60 64 L86 88', 'mq-line mq-far'), '90px 84px')
-        + P('M32 59 L32 80 L18 86') + P('M38 60 L38 80 L26 86', 'mq-line mq-far'); // antebrazos en el suelo
-      break;
+    if (id === 'flexiones' || id.indexOf('plancha') === 0 || id === 'remo-mesa') {
+      const table = id === 'remo-mesa'
+        ? '<rect class="mq-prop-fill" x="10" y="18" width="80" height="6" rx="3"/>'
+          + L(16, 24, 16, 90, 'mq-prop') + L(84, 24, 84, 90, 'mq-prop') : '';
+      const arms = id === 'remo-mesa'
+        ? P('M34 42 L28 26') + P('M66 42 L72 26', 'mq-line mq-far') + hand(28, 24) + hand(72, 24)
+        : id === 'flexiones'
+          ? P('M34 42 L24 62 L24 86') + P('M66 42 L76 62 L76 86', 'mq-line mq-far') + hand(24, 88) + hand(76, 88)
+          : P('M34 42 L28 66 L28 84 L40 84') + P('M66 42 L72 66 L72 84 L60 84', 'mq-line mq-far');
+      return table + anim(id === 'flexiones' ? 'mq-a-pushupfront' : 'mq-a-plankfront',
+          fHead(50, 28) + fTorso(50, 38, 62, 17, '<ellipse class="mq-muscle-fill" cx="50" cy="54" rx="9" ry="7"/>')
+          + arms
+          + P('M44 68 L38 88') + P('M56 68 L62 88', 'mq-line mq-far') + shoe(38, 90) + shoe(62, 90));
     }
-    default: {
-      body = head(50, 20, 1) + L(50, 28, 50, 56) + top(50, 30, 50, 43)
-        + P('M50 56 L42 90') + P('M50 56 L59 90', 'mq-line mq-far')
-        + anim('mq-a-lunge', P('M50 34 L36 54') + P('M50 34 L64 54', 'mq-line mq-far')
-          + (hasDb ? db(36, 58) + db(64, 58) : ''));
+    return fHead(50, 16) + fTorso(50, 26, 50, 15) + legsStraight
+      + anim('mq-a-lunge', P('M36 30 L26 50') + P('M64 30 L74 50', 'mq-line mq-far')
+        + hand(26, 52) + hand(74, 52) + (hasDb ? db(26, 56) + db(74, 56) : ''));
+  }
+
+  /* ---------- Vista de lado (poses por ejercicio) ---------- */
+  function sideBody() {
+    switch (ex.id) {
+      case 'press-banca': case 'press-suelo': {
+        const bench = ex.id === 'press-banca';
+        const y = bench ? 64 : 78;
+        return (bench ? '<rect class="mq-prop-fill" x="10" y="68" width="58" height="6" rx="3"/>'
+            + L(20, 74, 20, 90, 'mq-prop') + L(58, 74, 58, 90, 'mq-prop') : '')
+          + head(20, y - 2, -1)
+          + L(28, y, 56, y) + top(30, y, 44, y) + muscle('M34 ' + (y - 3) + ' L44 ' + (y - 3))
+          + P('M56 ' + y + ' L70 ' + (y - 12) + ' L74 88') + shoe(76, 90)
+          + P('M56 ' + y + ' L66 ' + (y - 8) + ' L68 88', 'mq-line mq-far') + shoe(70, 90)
+          + anim('mq-a-press',
+              L(38, y - 1, 38, y - 20) + L(44, y - 1, 44, y - 20, 'mq-line mq-far')
+              + hand(38, y - 21) + hand(44, y - 21)
+              + (bench ? barbell(41, y - 24, 24) : db(38, y - 25) + db(47, y - 25)));
+      }
+      case 'press-hombro': case 'press-hombro-casa': {
+        return head(50, 24, 1) + L(50, 32, 50, 58) + top(50, 34, 50, 47) + muscle('M44 36 L56 36')
+          + P('M50 58 L41 88') + P('M50 58 L60 88', 'mq-line mq-far') + shoe(43, 90) + shoe(62, 90)
+          + anim('mq-a-up',
+              P('M50 38 L36 44 L36 30') + P('M50 38 L64 44 L64 30', 'mq-line mq-far')
+              + hand(36, 28) + hand(64, 28) + db(36, 24) + db(64, 24));
+      }
+      case 'flexiones': {
+        return anim('mq-a-pushup',
+            head(22, 46, -1) + L(30, 50, 60, 63) + top(32, 51, 45, 56) + muscle('M34 54 L44 58')
+            + P('M60 63 L88 84') + P('M60 63 L84 86', 'mq-line mq-far') + shoe(90, 86, -30), '88px 86px')
+          + P('M32 52 L32 74 L34 88') + P('M38 54 L38 74 L40 88', 'mq-line mq-far')
+          + hand(35, 89) + hand(41, 89);
+      }
+      case 'jalon': {
+        return '<rect class="mq-prop-fill" x="32" y="66" width="32" height="6" rx="3"/>' + L(48, 72, 48, 90, 'mq-prop')
+          + L(50, 6, 50, 16, 'mq-prop')
+          + head(50, 36, 1) + L(50, 44, 50, 66) + top(50, 46, 50, 58) + muscle('M44 50 L56 50')
+          + P('M50 66 L68 66 L68 88') + P('M50 66 L63 68 L63 88', 'mq-line mq-far') + shoe(70, 90) + shoe(65, 90)
+          + anim('mq-a-pulldown',
+              P('M50 48 L34 34 L30 20') + P('M50 48 L66 34 L70 20', 'mq-line mq-far')
+              + hand(29, 18) + hand(71, 18) + barbell(50, 16, 27));
+      }
+      case 'remo-maquina': {
+        return '<rect class="mq-prop-fill" x="28" y="68" width="32" height="6" rx="3"/>' + L(44, 74, 44, 90, 'mq-prop')
+          + head(42, 34, 1) + L(44, 42, 48, 66) + top(44, 44, 46, 56) + muscle('M40 48 L50 50')
+          + P('M48 66 L72 70 L82 88') + P('M48 66 L68 74 L76 88', 'mq-line mq-far') + shoe(84, 90) + shoe(78, 90)
+          + anim('mq-a-row',
+              P('M45 47 L62 52 L76 50') + P('M45 47 L60 57 L72 56', 'mq-line mq-far')
+              + hand(77, 50) + L(76, 50, 94, 44, 'mq-prop'));
+      }
+      case 'remo-mancuerna': {
+        return '<rect class="mq-prop-fill" x="64" y="56" width="26" height="6" rx="3"/>'
+          + L(72, 62, 72, 90, 'mq-prop') + L(84, 62, 84, 90, 'mq-prop')
+          + head(30, 34, 1) + L(37, 40, 58, 56) + top(39, 42, 49, 49) + muscle('M41 44 L50 50')
+          + P('M58 56 L70 72 L70 88') + shoe(72, 90)
+          + P('M58 56 L46 76 L44 88', 'mq-line mq-far') + shoe(46, 90)
+          + L(40, 44, 72, 57) + hand(73, 57)
+          + anim('mq-a-rowup', P('M42 46 L40 66 L42 80') + hand(42, 82) + db(42, 85));
+      }
+      case 'remo-mesa': {
+        return '<rect class="mq-prop-fill" x="12" y="33" width="80" height="6" rx="3"/>' + L(84, 39, 84, 90, 'mq-prop')
+          + anim('mq-a-table',
+              head(26, 52, -1) + L(34, 55, 62, 68) + top(36, 56, 48, 61) + muscle('M38 59 L47 63')
+              + P('M62 68 L90 86') + P('M62 68 L86 88', 'mq-line mq-far') + shoe(92, 88, -30), '90px 88px')
+          + P('M38 57 L40 40') + P('M44 59 L48 40', 'mq-line mq-far') + hand(40, 38) + hand(48, 38);
+      }
+      case 'curl-biceps': case 'curl-casa': {
+        return head(50, 20, 1) + L(50, 28, 50, 56) + top(50, 30, 50, 44)
+          + P('M50 56 L42 88') + P('M50 56 L59 88', 'mq-line mq-far') + shoe(44, 90) + shoe(61, 90)
+          + L(50, 34, 38, 52) + L(50, 34, 62, 52, 'mq-line mq-far')
+          + muscle('M45 39 L40 48') + muscle('M55 39 L60 48')
+          + anim('mq-a-curl', L(38, 52, 36, 70) + hand(36, 72) + db(36, 76), '38px 52px')
+          + anim('mq-a-curl', L(62, 52, 64, 70, 'mq-line mq-far') + hand(64, 72) + db(64, 76), '62px 52px');
+      }
+      case 'sentadilla': case 'sentadilla-goblet': case 'sentadilla-silla': {
+        const chair = ex.id === 'sentadilla-silla'
+          ? '<rect class="mq-prop-fill" x="12" y="60" width="24" height="6" rx="3"/>'
+            + L(18, 66, 18, 90, 'mq-prop') + L(30, 66, 30, 90, 'mq-prop') : '';
+        const load = ex.id === 'sentadilla' ? barbell(44, 28, 22)
+          : ex.id === 'sentadilla-goblet' ? db(57, 44) : '';
+        const arms = ex.id === 'sentadilla' ? P('M46 40 L34 30') + P('M46 40 L56 30', 'mq-line mq-far') + hand(33, 29) + hand(57, 29)
+          : ex.id === 'sentadilla-goblet' ? P('M48 42 L56 48 L56 40') + hand(56, 39)
+          : P('M48 42 L70 44') + P('M48 42 L68 50', 'mq-line mq-far') + hand(71, 44) + hand(69, 51);
+        return chair
+          + P('M44 62 L62 70 L62 88') + P('M44 62 L56 72 L56 88', 'mq-line mq-far')
+          + shoe(64, 90) + shoe(58, 90) + muscle('M50 65 L60 70')
+          + anim('mq-a-squat',
+              head(42, 24, 1) + L(44, 32, 44, 62) + top(44, 34, 44, 48) + arms + load);
+      }
+      case 'peso-muerto-rumano': case 'peso-muerto-manc': {
+        const load = ex.id === 'peso-muerto-rumano' ? barbell(34, 74, 20) : db(29, 77) + db(41, 77);
+        return P('M58 56 L56 74 L56 88') + P('M58 56 L64 74 L64 88', 'mq-line mq-far')
+          + shoe(58, 90) + shoe(66, 90) + muscle('M57 62 L56 76')
+          + anim('mq-a-hinge',
+              head(28, 32, -1) + L(35, 37, 58, 56) + top(37, 39, 47, 47) + muscle('M48 47 L56 54')
+              + P('M38 42 L34 70') + P('M42 45 L40 70', 'mq-line mq-far')
+              + hand(34, 72) + hand(40, 72) + load, '58px 56px');
+      }
+      case 'puente': {
+        return head(18, 78, -1) + L(26, 80, 44, 80) + top(28, 80, 39, 80)
+          + P('M62 68 L74 66 L76 88') + P('M62 70 L70 72 L70 88', 'mq-line mq-far')
+          + shoe(78, 90) + shoe(72, 90)
+          + anim('mq-a-bridge', L(44, 80, 62, 68) + muscle('M50 76 L60 69') + P('M30 81 L46 86') + hand(47, 86));
+      }
+      case 'prensa': {
+        return '<path class="mq-prop-fill" d="M14 42 L36 74 L50 74 L28 42 z"/>'
+          + '<rect class="mq-prop-fill" x="76" y="22" width="8" height="44" rx="3" transform="rotate(18 80 44)"/>'
+          + head(26, 40, 1) + L(30, 47, 40, 68) + top(31, 49, 36, 59)
+          + anim('mq-a-legpress',
+              P('M40 68 L60 56 L80 50') + P('M40 68 L57 63 L76 58', 'mq-line mq-far')
+              + muscle('M48 62 L59 56') + shoe(82, 49, 18) + shoe(78, 57, 18));
+      }
+      case 'zancadas': case 'zancada-sin': {
+        return P('M50 58 L66 68 L66 88') + P('M50 58 L34 72 L24 86', 'mq-line mq-far')
+          + shoe(68, 90) + shoe(22, 88) + muscle('M56 62 L64 67')
+          + anim('mq-a-lunge',
+              head(50, 20, 1) + L(50, 28, 50, 58) + top(50, 30, 50, 44)
+              + P('M50 34 L40 56') + P('M50 34 L60 56', 'mq-line mq-far')
+              + hand(40, 58) + hand(60, 58) + (hasDb ? db(40, 62) + db(60, 62) : ''));
+      }
+      case 'plancha': case 'plancha-casa': case 'plancha-sin': {
+        return anim('mq-a-plank',
+            head(20, 54, -1) + L(28, 57, 60, 64) + top(30, 58, 43, 61) + muscle('M36 61 L50 64')
+            + P('M60 64 L90 82') + P('M60 64 L86 86', 'mq-line mq-far') + shoe(92, 84, -30), '90px 84px')
+          + P('M32 59 L32 80 L18 85') + P('M38 60 L38 80 L26 85', 'mq-line mq-far')
+          + hand(17, 86) + hand(25, 86);
+      }
+      default: {
+        return head(50, 20, 1) + L(50, 28, 50, 56) + top(50, 30, 50, 44)
+          + P('M50 56 L42 88') + P('M50 56 L59 88', 'mq-line mq-far') + shoe(44, 90) + shoe(61, 90)
+          + anim('mq-a-lunge', P('M50 34 L36 54') + P('M50 34 L64 54', 'mq-line mq-far')
+            + hand(36, 56) + hand(64, 56) + (hasDb ? db(36, 60) + db(64, 60) : ''));
+      }
     }
   }
-  return '<svg class="mannequin mq-' + ex.type + (big ? ' big' : '') + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado: ' + esc(ex.name) + '">'
-    + ground + body + '</svg>';
+
+  if (angle === 'frente') body = frontBody();
+  else if (angle === 'diagonal') {
+    body = '<polygon class="mq-floor-diag" points="6,90 62,90 96,78 40,78"/>'
+      + '<g transform="translate(8 2) scale(0.84 0.97) skewY(-2.5)">' + sideBody() + '</g>';
+  } else body = sideBody();
+
+  const angleLabel = angle === 'frente' ? 'de frente' : angle === 'diagonal' ? 'en diagonal' : 'de lado';
+  return '<svg class="mannequin mq-' + ex.type + ' mq-angle-' + angle + (big ? ' big' : '')
+    + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado ' + angleLabel + ': ' + esc(ex.name) + '">'
+    + scene + ground + body + '</svg>';
 }
 
 /* ---------------- Perfil ---------------- */
@@ -448,12 +615,13 @@ function hoyView() {
 }
 function exerciseRow(e) {
   const w = startWeight(e);
-  return '<div class="exercise" data-ex="' + e.id + '">' + mannequin(e)
+  return '<div class="exercise" data-ex="' + e.id + '" role="button" tabindex="0" aria-label="Ver en grande: ' + esc(e.name) + '">' + mannequin(e)
     + '<div class="info"><div class="name">' + esc(e.name) + '</div>'
     + '<div class="muted small">' + e.sets + ' × ' + esc(e.reps) + ' · descanso ' + e.rest + ' s</div>'
     + (w ? '<div class="small"><strong>Peso para empezar: ' + w.lo + '–' + w.hi + ' kg</strong> ' + w.unit + '</div>'
          : '<div class="small">Con tu peso corporal</div>')
-    + '</div><span aria-hidden="true">›</span></div>';
+    + '<div class="small mq-hint">🔍 Toca para verlo en grande</div>'
+    + '</div><span class="mq-chevron" aria-hidden="true">›</span></div>';
 }
 function bindHoy() {
   $$('[data-go]').forEach((b) => b.onclick = () => { view = b.dataset.go; render(); });
@@ -524,28 +692,45 @@ function findExercise(id) {
   return null;
 }
 function bindExerciseRows() {
-  $$('[data-ex]').forEach((el) => el.onclick = () => exerciseModal(el.dataset.ex));
+  $$('[data-ex]').forEach((el) => {
+    el.onclick = () => exerciseModal(el.dataset.ex);
+    el.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); exerciseModal(el.dataset.ex); } };
+  });
 }
-function exerciseModal(id) {
+function exerciseModal(id, onClose) {
   const e = findExercise(id); if (!e) return;
   const w = startWeight(e); const adv = progressionAdvice(e);
-  openModal('<h2>' + esc(e.name) + '</h2>'
-    + '<div id="mqWrap">' + mannequin(e, true) + '</div>'
-    + '<div class="row" style="margin:10px 0"><button class="btn" id="mqPause" type="button">⏸ Pausar</button></div>'
+  let angle = 'lado'; let paused = false;
+  const angles = [['lado', 'De lado'], ['diagonal', 'Diagonal'], ['frente', 'De frente']];
+  openModal('<div class="mq-modal-head"><h2>' + esc(e.name) + '</h2>'
+    + '<button class="btn mq-x" id="mqClose" type="button" aria-label="Cerrar">✕</button></div>'
+    + '<div id="mqWrap">' + mannequin(e, true, angle) + '</div>'
+    + '<div class="anglebar" role="tablist" aria-label="Ángulo de visión">'
+    + angles.map(([a, l]) => '<button class="btn' + (a === angle ? ' btn-primary' : '') + '" data-angle="' + a + '" type="button">' + l + '</button>').join('')
+    + '</div>'
+    + '<div class="row" style="margin:10px 0"><button class="btn btn-block" id="mqPause" type="button">⏸ Pausar</button></div>'
     + '<p><span class="chip">' + e.sets + ' series × ' + esc(e.reps) + '</span>'
     + '<span class="chip">Descanso ' + e.rest + ' s</span><span class="chip">' + esc(e.muscle) + '</span></p>'
+    + '<p class="muted small"><span class="mq-muscle-dot"></span> En naranja, los músculos principales que trabajas.</p>'
     + (w ? '<p style="font-size:1.15rem"><strong>Peso para empezar: ' + w.lo + '–' + w.hi + ' kg</strong> ' + w.unit + '</p>'
          : '<p style="font-size:1.15rem"><strong>Con tu peso corporal</strong></p>')
     + '<p>' + esc(e.how) + '</p>'
     + (adv ? '<p class="muted">' + esc(adv) + '</p>' : '')
-    + '<button class="btn btn-block" id="mqClose" type="button">Cerrar</button>');
-  let paused = false;
+    + '<button class="btn btn-block btn-big" id="mqClose2" type="button">Cerrar</button>', 'exercise-modal');
+  const draw = () => {
+    $('#mqWrap').innerHTML = mannequin(e, true, angle);
+    if (paused) $('#mqWrap svg').classList.add('mq-paused');
+    $$('[data-angle]').forEach((b) => b.classList.toggle('btn-primary', b.dataset.angle === angle));
+  };
+  $$('[data-angle]').forEach((b) => b.onclick = () => { angle = b.dataset.angle; draw(); });
   $('#mqPause').onclick = () => {
     paused = !paused;
     $('#mqWrap svg').classList.toggle('mq-paused', paused);
     $('#mqPause').textContent = paused ? '▶ Seguir' : '⏸ Pausar';
   };
-  $('#mqClose').onclick = closeModal;
+  const close = () => { if (onClose) onClose(); else closeModal(); };
+  $('#mqClose').onclick = close;
+  $('#mqClose2').onclick = close;
 }
 
 /* ---------------- Sesión guiada + temporizador ---------------- */
@@ -620,8 +805,14 @@ function swapExercise(idx) {
   }));
   openModal('<h2>Cambiar «' + esc(current.name) + '»</h2><p class="muted">Alternativas del mismo tipo. Si duele, no lo fuerces.</p>'
     + pool.map((e) => '<div class="exercise" data-swapto="' + e.id + '">' + mannequin(e)
-      + '<div class="info"><div class="name">' + esc(e.name) + '</div><div class="muted small">' + e.sets + ' × ' + esc(e.reps) + '</div></div></div>').join('')
+      + '<div class="info"><div class="name">' + esc(e.name) + '</div><div class="muted small">' + e.sets + ' × ' + esc(e.reps) + '</div>'
+      + '<div class="small mq-hint">Toca para elegirlo</div></div>'
+      + '<button class="btn mq-viewbtn" data-viewex="' + e.id + '" type="button" aria-label="Ver en grande: ' + esc(e.name) + '">🔍</button></div>').join('')
     + '<button class="btn btn-block" id="swapClose" type="button">Cancelar</button>');
+  $$('[data-viewex]').forEach((b) => b.onclick = (ev) => {
+    ev.stopPropagation();
+    exerciseModal(b.dataset.viewex, () => swapExercise(idx));
+  });
   $$('[data-swapto]').forEach((el) => el.onclick = () => {
     const e = findExercise(el.dataset.swapto);
     const w = startWeight(e);
@@ -1145,7 +1336,7 @@ function openHelp() {
   openModal('<h2>❓ Ayuda</h2><p class="muted">Guía sencilla de tu app. Tus datos se guardan solo en este móvil.</p>'
     + sec('1. Tu perfil', 'En <strong>Perfil</strong> pones tu nombre, edad, altura, peso, actividad, experiencia, días, material y objetivo. Con eso la app calcula tu entrenamiento, tus pesos para empezar y tu comida orientativa. Si eliges «Mujer», la app cambia a aspecto rosa 🌹, el maniquí es mujer y los pesos se adaptan.')
     + sec('2. Pantalla Hoy', 'Ves tus 3 prioridades: pasos, peso y proteína. Con los botones grandes apuntas <strong>+ Pasos</strong>, <strong>+ Peso</strong> o empiezas a <strong>Entrenar</strong>. Ahí también marcas tu medicación del día.')
-    + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado en grande, con pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo.')
+    + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado a pantalla completa, con tres ángulos (de lado, diagonal y de frente), pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo.')
     + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
     + sec('5. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
     + sec('6. Progreso', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana.')
@@ -1200,8 +1391,8 @@ function printSummary() {
 }
 
 /* ---------------- Modal, navegación y arranque ---------------- */
-function openModal(html) {
-  $('#modalRoot').innerHTML = '<div class="modal-back" id="modalBack"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
+function openModal(html, cls) {
+  $('#modalRoot').innerHTML = '<div class="modal-back" id="modalBack"><div class="modal' + (cls ? ' ' + cls : '') + '" role="dialog" aria-modal="true">' + html + '</div></div>';
   $('#modalBack').addEventListener('click', (e) => { if (e.target.id === 'modalBack') closeModal(); });
 }
 function closeModal() { $('#modalRoot').innerHTML = ''; }

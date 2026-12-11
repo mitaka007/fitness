@@ -112,20 +112,58 @@ details{border:1px solid var(--border); border-radius:12px; padding:10px 12px; m
 summary{font-weight:700; cursor:pointer; padding:4px 0}
 table{width:100%; border-collapse:collapse; font-size:.95rem}
 th,td{padding:8px 6px; border-bottom:1px solid var(--border); text-align:left; vertical-align:top}
-.exercise{display:flex; gap:12px; align-items:center; padding:10px 0; border-bottom:1px solid var(--border); cursor:pointer}
+.exercise{display:flex; gap:12px; align-items:center; padding:10px 6px; border-bottom:1px solid var(--border); cursor:pointer; border-radius:12px}
+.exercise:active{background:var(--surface2)}
+.mq-hint{color:var(--accent); font-weight:700; margin-top:2px}
+.mq-chevron{font-size:1.6rem; color:var(--muted); flex:0 0 auto}
+.mq-viewbtn{flex:0 0 auto; min-width:52px}
 .exercise:last-child{border-bottom:none}
 .exercise .info{flex:1; min-width:0}
 .exercise .name{font-weight:700}
-.mannequin{width:74px; height:74px; flex:0 0 74px; background:var(--surface2); border-radius:14px}
-.mannequin.big{width:190px; height:190px; flex:none; margin:0 auto; display:block}
-.mq-line{stroke:var(--text); stroke-width:5; stroke-linecap:round; stroke-linejoin:round; fill:none}
-.mq-far{opacity:.38}
-.mq-head{fill:var(--text)}
-.mq-hair{fill:var(--accent)}
-.mq-top{stroke:var(--accent); stroke-width:9; stroke-linecap:round; fill:none}
-.mq-weight{fill:var(--accent)}
-.mq-dbbar{stroke:var(--text); stroke-width:3.5; stroke-linecap:round; fill:none}
-.mq-prop{stroke:var(--muted); stroke-width:4; stroke-linecap:round; fill:none; opacity:.75}
+.mannequin{width:84px; height:84px; flex:0 0 84px; background:var(--surface2); border-radius:14px}
+.mannequin.big{
+  width:min(94vw,540px); height:auto; aspect-ratio:1/1; max-height:58dvh;
+  flex:none; margin:0 auto; display:block; border-radius:20px;
+  box-shadow:var(--shadow);
+}
+.modal.exercise-modal{
+  max-width:760px; width:100%; height:100dvh; max-height:100dvh;
+  border-radius:0; padding:14px 14px calc(18px + env(safe-area-inset-bottom));
+}
+.mq-modal-head{display:flex; align-items:flex-start; gap:10px}
+.mq-modal-head h2{flex:1; font-size:1.3rem; margin:.2em 0 .5em}
+.mq-x{flex:0 0 auto; min-width:52px; font-size:1.1rem}
+.anglebar{display:flex; gap:8px; margin:12px 0 4px}
+.anglebar .btn{flex:1; padding:12px 4px}
+.mq-muscle-dot{display:inline-block; width:12px; height:12px; border-radius:50%; background:#f59e0b; vertical-align:-1px}
+.mq-scene{fill:var(--surface2)}
+.mq-decor{fill:var(--accent-soft)}
+.mq-floor{fill:var(--accent-soft); opacity:.55}
+.mq-floor-diag{fill:var(--accent-soft); opacity:.8}
+.mq-shadow{fill:rgba(20,50,45,.14)}
+.mq-line{stroke:#2f5d52; stroke-width:7.5; stroke-linecap:round; stroke-linejoin:round; fill:none}
+.mq-far{opacity:.34; stroke-width:6.5}
+.mq-joint{fill:#2f5d52}
+.mq-hand{fill:#e8b48c; stroke:#2f5d52; stroke-width:1.4}
+.mq-shoe{fill:#22303c}
+.mq-head{fill:#eec39e; stroke:#2f5d52; stroke-width:1.6}
+.mq-hair{fill:#4a2f28}
+.mq-haircap{fill:#4a2f28}
+body.female .mq-hair, body.female .mq-haircap{fill:#6d2438}
+.mq-eye{fill:#22303c}
+.mq-smile{stroke:#22303c; stroke-width:1.6; fill:none; stroke-linecap:round}
+.mq-shirt{stroke:var(--accent); stroke-width:12.5; stroke-linecap:round; fill:none}
+.mq-top{stroke:#e7548c; stroke-width:12.5; stroke-linecap:round; fill:none}
+.mq-shirt-fill{fill:var(--accent)}
+.mq-top-fill{fill:#e7548c}
+.mq-shorts{fill:#22303c}
+.mq-muscle{stroke:#f59e0b; stroke-width:6; stroke-linecap:round; fill:none; opacity:.92}
+.mq-muscle-fill{fill:#f59e0b; opacity:.6}
+.mq-weight{fill:#334155}
+.mq-dbbar{stroke:#64748b; stroke-width:3.5; stroke-linecap:round; fill:none}
+.mq-prop{stroke:var(--muted); stroke-width:4.5; stroke-linecap:round; fill:none; opacity:.8}
+.mq-prop-fill{fill:#9db8b0; opacity:.85}
+body.female .mq-prop-fill{fill:#dfa9c2}
 .mq-ground{stroke:var(--muted); stroke-width:3; stroke-linecap:round; opacity:.55}
 .mq-move{transform-box:view-box; will-change:transform}
 @keyframes mq-k-press{0%,100%{transform:translateY(0)}50%{transform:translateY(13px)}}
@@ -133,25 +171,34 @@ th,td{padding:8px 6px; border-bottom:1px solid var(--border); text-align:left; v
 @keyframes mq-k-pushup{0%,100%{transform:rotate(0deg)}50%{transform:rotate(6deg)}}
 @keyframes mq-k-pulldown{0%,100%{transform:translateY(0)}50%{transform:translateY(15px)}}
 @keyframes mq-k-row{0%,100%{transform:translate(6px,2px)}50%{transform:translate(-8px,-3px)}}
+@keyframes mq-k-rowfront{0%,100%{transform:translateY(5px) scale(.97)}50%{transform:translateY(-3px) scale(1.03)}}
 @keyframes mq-k-rowup{0%,100%{transform:translateY(5px)}50%{transform:translate(-4px,-11px)}}
 @keyframes mq-k-table{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-6deg)}}
 @keyframes mq-k-curl{0%,100%{transform:rotate(0deg)}50%{transform:rotate(-78deg)}}
+@keyframes mq-k-curl-r{0%,100%{transform:rotate(0deg)}50%{transform:rotate(78deg)}}
 @keyframes mq-k-squat{0%,100%{transform:translateY(-5px)}50%{transform:translateY(7px)}}
 @keyframes mq-k-hinge{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+@keyframes mq-k-hingefront{0%,100%{transform:translateY(-3px)}50%{transform:translateY(9px)}}
 @keyframes mq-k-bridge{0%,100%{transform:translateY(6px)}50%{transform:translateY(-5px)}}
 @keyframes mq-k-legpress{0%,100%{transform:translate(0,0)}50%{transform:translate(9px,-4px)}}
 @keyframes mq-k-lunge{0%,100%{transform:translateY(-4px)}50%{transform:translateY(6px)}}
 @keyframes mq-k-plank{0%,100%{transform:rotate(0deg)}50%{transform:rotate(3.5deg)}}
+@keyframes mq-k-bobfront{0%,100%{transform:translateY(0)}50%{transform:translateY(4px)}}
 .mq-a-press{animation:mq-k-press 1.7s ease-in-out infinite}
 .mq-a-up{animation:mq-k-up 1.6s ease-in-out infinite}
 .mq-a-pushup{animation:mq-k-pushup 1.7s ease-in-out infinite}
+.mq-a-pushupfront{animation:mq-k-bobfront 1.7s ease-in-out infinite}
+.mq-a-plankfront{animation:mq-k-bobfront 1.9s ease-in-out infinite}
 .mq-a-pulldown{animation:mq-k-pulldown 1.7s ease-in-out infinite}
 .mq-a-row{animation:mq-k-row 1.6s ease-in-out infinite}
+.mq-a-rowfront{animation:mq-k-rowfront 1.6s ease-in-out infinite; transform-origin:50px 55px}
 .mq-a-rowup{animation:mq-k-rowup 1.6s ease-in-out infinite}
 .mq-a-table{animation:mq-k-table 1.7s ease-in-out infinite}
 .mq-a-curl{animation:mq-k-curl 1.5s ease-in-out infinite}
+.mq-a-curl-r{animation:mq-k-curl-r 1.5s ease-in-out infinite}
 .mq-a-squat{animation:mq-k-squat 1.8s ease-in-out infinite}
 .mq-a-hinge{animation:mq-k-hinge 1.9s ease-in-out infinite}
+.mq-a-hingefront{animation:mq-k-hingefront 1.9s ease-in-out infinite}
 .mq-a-bridge{animation:mq-k-bridge 1.7s ease-in-out infinite}
 .mq-a-legpress{animation:mq-k-legpress 1.7s ease-in-out infinite}
 .mq-a-lunge{animation:mq-k-lunge 1.7s ease-in-out infinite}
