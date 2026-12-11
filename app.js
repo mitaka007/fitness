@@ -1,8 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 4.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
+const APP_VERSION = 'Versión 4';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -125,10 +126,10 @@ function progressionAdvice(ex) {
 }
 
 /* ---------------- Maniquí animado (SVG + CSS) ----------------
-   Cuerpo completo con ropa, articulaciones y equipamiento. Tres ángulos:
+   Cuerpo completo con ropa, articulaciones y equipamiento. Cuatro ángulos:
    «lado» (pose de perfil por ejercicio), «diagonal» (perfil con
-   perspectiva) y «frente» (vista frontal simétrica por patrón de
-   movimiento). En naranja se resaltan los músculos principales.
+   perspectiva), «frente» (vista frontal simétrica por patrón de
+   movimiento) y «arriba» (vista cenital, en planta). En naranja se resaltan los músculos principales.
    La clase mq-paused detiene todas las animaciones. */
 function mannequin(ex, big, angle) {
   const female = S.profile && S.profile.sex === 'mujer';
@@ -174,6 +175,168 @@ function mannequin(ex, big, angle) {
   const muscle = (d) => '<path class="mq-muscle" d="' + d + '"/>';
   const hasDb = ex.unit === 'mancuerna';
   let body = '';
+
+
+  /* ---------- Vista de arriba (cenital, en planta) ----------
+     El cuerpo se dibuja visto desde el techo: cabeza, hombros y
+     espalda en planta, brazos/mancuernas a los lados y piernas/pies
+     según el patrón. En ejercicios tumbados o en plancha el eje del
+     cuerpo va de arriba (cabeza) a abajo (pies); de pie, la cabeza
+     queda en el centro y los pies asoman bajo los hombros. */
+  function topBody() {
+    const id = ex.id;
+    // Cabeza desde arriba: pelo, y coleta a un lado si es mujer
+    const tHead = (cx, cy) => (female
+        ? '<path class="mq-hair" d="M' + (cx + 6) + ' ' + (cy - 4) + ' q10 2 11 14 l-5 1 q-2 -10 -8 -12 z"/>'
+          + '<circle class="mq-hair" cx="' + (cx + 7) + '" cy="' + (cy - 5) + '" r="3.6"/>'
+        : '')
+      + '<circle class="mq-head" cx="' + cx + '" cy="' + cy + '" r="8"/>'
+      + '<path class="mq-haircap" d="M' + (cx - 8) + ' ' + cy + ' a8 8 0 0 1 16 0 l0 -2 a8 6 0 0 0 -16 0 z"/>';
+    // Espalda/torso en planta: forma ancha en hombros, estrecha en cintura
+    const tTorso = (cx, sy, hy, w, hi) => '<path class="' + (female ? 'mq-top-fill' : 'mq-shirt-fill')
+      + '" d="M' + (cx - w) + ' ' + (sy + 4) + ' q0 -5 6 -5 L' + (cx + w - 6) + ' ' + (sy - 1)
+      + ' q6 0 6 5 L' + (cx + w - 5) + ' ' + hy + ' L' + (cx - w + 5) + ' ' + hy + ' z"/>'
+      + (hi || '');
+    const tHips = (cx, hy, w) => '<path class="mq-shorts" d="M' + (cx - w + 4) + ' ' + hy
+      + ' L' + (cx + w - 4) + ' ' + hy + ' L' + (cx + w - 6) + ' ' + (hy + 8)
+      + ' L' + (cx - w + 6) + ' ' + (hy + 8) + ' z"/>';
+    const foot = (cx, cy) => '<ellipse class="mq-shoe" cx="' + cx + '" cy="' + cy + '" rx="3.4" ry="5.5"/>';
+
+    if (id === 'press-banca' || id === 'press-suelo') {
+      const bench = id === 'press-banca';
+      return (bench ? '<rect class="mq-prop-fill" x="37" y="6" width="26" height="66" rx="5"/>' : '')
+        + tHead(50, 15)
+        + tTorso(50, 24, 50, 16, '<ellipse class="mq-muscle-fill" cx="50" cy="36" rx="11" ry="7"/>')
+        + tHips(50, 50, 15)
+        + P('M42 57 L34 72 L33 86') + P('M58 57 L66 72 L67 86', 'mq-line mq-far')
+        + foot(33, 89) + foot(67, 89)
+        + anim('mq-a-topopen',
+            P('M35 30 L19 40 L21 25') + P('M65 30 L81 40 L79 25', 'mq-line mq-far')
+            + hand(21, 23) + hand(79, 23)
+            + (bench ? barbell(50, 21, 31) : db(21, 18) + db(79, 18)), '50px 32px');
+    }
+    if (id.indexOf('press-hombro') === 0) {
+      return foot(41, 66) + foot(59, 66)
+        + P('M44 52 L41 62') + P('M56 52 L59 62', 'mq-line mq-far')
+        + tTorso(50, 34, 54, 17, muscle('M36 38 L64 38'))
+        + tHead(50, 40)
+        + anim('mq-a-topopen',
+            P('M34 38 L20 34 L23 20') + P('M66 38 L80 34 L77 20', 'mq-line mq-far')
+            + hand(23, 18) + hand(77, 18) + db(23, 13) + db(77, 13), '50px 38px');
+    }
+    if (id === 'flexiones' || id.indexOf('plancha') === 0 || id === 'remo-mesa') {
+      const table = id === 'remo-mesa'
+        ? '<rect class="mq-prop-fill" x="8" y="16" width="84" height="7" rx="3" opacity=".65"/>' : '';
+      const arms = id === 'remo-mesa'
+        ? P('M35 30 L28 20') + P('M65 30 L72 20', 'mq-line mq-far') + hand(28, 19) + hand(72, 19)
+        : id === 'flexiones'
+          ? P('M35 30 L20 38 L20 50') + P('M65 30 L80 38 L80 50', 'mq-line mq-far') + hand(20, 52) + hand(80, 52)
+          : P('M35 30 L24 42 L24 54 L36 54') + P('M65 30 L76 42 L76 54 L64 54', 'mq-line mq-far');
+      return table + anim(id === 'flexiones' ? 'mq-a-toppush' : 'mq-a-topbob',
+          tHead(50, 15)
+          + tTorso(50, 24, 52, 16, '<ellipse class="mq-muscle-fill" cx="50" cy="44" rx="9" ry="7"/>')
+          + tHips(50, 52, 15)
+          + P('M43 59 L41 76 L41 88') + P('M57 59 L59 76 L59 88', 'mq-line mq-far')
+          + foot(41, 90) + foot(59, 90) + arms, '50px 50px');
+    }
+    if (id === 'jalon') {
+      return '<rect class="mq-prop-fill" x="34" y="56" width="32" height="12" rx="4"/>'
+        + P('M42 62 L34 76 L33 88') + P('M58 62 L66 76 L67 88', 'mq-line mq-far')
+        + foot(33, 90) + foot(67, 90)
+        + tTorso(50, 34, 58, 16, muscle('M37 42 L63 42'))
+        + tHead(50, 40)
+        + anim('mq-a-toppull',
+            P('M35 38 L18 26 L14 14') + P('M65 38 L82 26 L86 14', 'mq-line mq-far')
+            + hand(14, 12) + hand(86, 12) + barbell(50, 10, 38));
+    }
+    if (id === 'remo-maquina') {
+      return '<rect class="mq-prop-fill" x="34" y="58" width="32" height="12" rx="4"/>'
+        + P('M42 64 L35 78 L34 89') + P('M58 64 L65 78 L66 89', 'mq-line mq-far')
+        + foot(34, 91) + foot(66, 91)
+        + tTorso(50, 36, 60, 16, muscle('M37 44 L63 44'))
+        + tHead(50, 42)
+        + anim('mq-a-toppull',
+            P('M35 40 L27 26 L38 16') + P('M65 40 L73 26 L62 16', 'mq-line mq-far')
+            + hand(40, 15) + hand(60, 15) + L(38, 15, 62, 15, 'mq-dbbar')
+            + L(50, 15, 50, 4, 'mq-prop'));
+    }
+    if (id === 'remo-mancuerna') {
+      return '<rect class="mq-prop-fill" x="58" y="22" width="26" height="46" rx="5"/>'
+        + P('M40 58 L33 74 L32 88') + P('M52 58 L64 68 L66 84', 'mq-line mq-far')
+        + foot(32, 90) + foot(67, 87)
+        + tTorso(45, 26, 52, 15, muscle('M33 36 L57 36'))
+        + tHead(45, 20)
+        + P('M59 32 L74 40') + hand(75, 41)
+        + anim('mq-a-toprow', P('M31 32 L20 46 L22 62') + hand(22, 64) + db(22, 69));
+    }
+    if (id.indexOf('curl') === 0) {
+      return foot(41, 68) + foot(59, 68)
+        + P('M44 54 L41 64') + P('M56 54 L59 64', 'mq-line mq-far')
+        + tTorso(50, 34, 56, 17)
+        + tHead(50, 40)
+        + L(34, 40, 26, 52) + L(66, 40, 74, 52, 'mq-line mq-far')
+        + muscle('M30 43 L27 50') + muscle('M70 43 L73 50')
+        + anim('mq-a-curl', P('M26 52 L24 68') + hand(24, 70) + db(24, 75), '26px 52px')
+        + anim('mq-a-curl-r', P('M74 52 L76 68', 'mq-line mq-far') + hand(76, 70) + db(76, 75), '74px 52px');
+    }
+    if (id.indexOf('sentadilla') === 0) {
+      const chair = id === 'sentadilla-silla'
+        ? '<rect class="mq-prop-fill" x="30" y="76" width="40" height="12" rx="4"/>' : '';
+      const load = id === 'sentadilla' ? barbell(50, 34, 36)
+        : id === 'sentadilla-goblet' ? db(50, 30) : '';
+      const arms = id === 'sentadilla' ? P('M34 40 L18 36') + P('M66 40 L82 36', 'mq-line mq-far') + hand(16, 35) + hand(84, 35)
+        : id === 'sentadilla-goblet' ? P('M35 42 L44 34') + P('M65 42 L56 34', 'mq-line mq-far') + hand(46, 33) + hand(54, 33)
+        : P('M34 42 L24 32') + P('M66 42 L76 32', 'mq-line mq-far') + hand(23, 30) + hand(77, 30);
+      return chair
+        + P('M42 58 L30 68 L29 82') + P('M58 58 L70 68 L71 82', 'mq-line mq-far')
+        + foot(29, 86) + foot(71, 86)
+        + muscle('M36 62 L30 72') + muscle('M64 62 L70 72')
+        + anim('mq-a-topsquat',
+            tTorso(50, 36, 58, 17) + tHead(50, 42) + arms + load);
+    }
+    if (id.indexOf('peso-muerto') === 0) {
+      const load = id === 'peso-muerto-rumano' ? barbell(50, 22, 34) : db(24, 24) + db(76, 24);
+      return foot(42, 74) + foot(58, 74)
+        + P('M44 56 L42 70') + P('M56 56 L58 70', 'mq-line mq-far')
+        + muscle('M43 60 L42 68') + muscle('M57 60 L58 68')
+        + anim('mq-a-tophinge',
+            tTorso(50, 32, 56, 17, muscle('M38 50 L62 50')) + tHead(50, 27)
+            + P('M34 36 L25 28') + P('M66 36 L75 28', 'mq-line mq-far')
+            + hand(24, 26) + hand(76, 26) + load);
+    }
+    if (id === 'puente') {
+      return tHead(50, 13)
+        + tTorso(50, 22, 46, 16, muscle('M39 42 L61 42'))
+        + P('M36 30 L26 44 L26 56') + P('M64 30 L74 44 L74 56', 'mq-line mq-far')
+        + hand(26, 58) + hand(74, 58)
+        + anim('mq-a-topbob',
+            tHips(50, 46, 15)
+            + P('M42 53 L32 66 L34 82') + P('M58 53 L68 66 L66 82', 'mq-line mq-far')
+            + foot(34, 86) + foot(66, 86), '50px 52px');
+    }
+    if (id === 'prensa') {
+      return '<rect class="mq-prop-fill" x="20" y="6" width="60" height="10" rx="4"/>'
+        + anim('mq-a-toplegpress',
+            foot(36, 22) + foot(64, 22)
+            + P('M36 26 L28 44 L42 58') + P('M64 26 L72 44 L58 58', 'mq-line mq-far')
+            + muscle('M32 36 L40 52') + muscle('M68 36 L60 52'))
+        + tTorso(50, 56, 76, 16) + tHead(50, 84);
+    }
+    if (id.indexOf('zancada') === 0) {
+      return P('M44 54 L40 34 L39 20') + P('M56 54 L62 72 L64 86', 'mq-line mq-far')
+        + foot(39, 16) + foot(65, 89)
+        + muscle('M42 46 L40 32')
+        + anim('mq-a-topbob',
+            tTorso(50, 36, 58, 17) + tHead(50, 42)
+            + P('M34 42 L25 56') + P('M66 42 L75 56', 'mq-line mq-far')
+            + hand(25, 58) + hand(75, 58) + (hasDb ? db(25, 63) + db(75, 63) : ''), '50px 48px');
+    }
+    return foot(41, 68) + foot(59, 68)
+      + tTorso(50, 34, 56, 17) + tHead(50, 40)
+      + anim('mq-a-topbob',
+          P('M34 40 L24 54') + P('M66 40 L76 54', 'mq-line mq-far')
+          + hand(24, 56) + hand(76, 56) + (hasDb ? db(24, 61) + db(76, 61) : ''), '50px 46px');
+  }
 
   /* ---------- Vista de frente (simétrica, por patrón) ---------- */
   function frontBody() {
@@ -443,16 +606,24 @@ function mannequin(ex, big, angle) {
     }
   }
 
-  if (angle === 'frente') body = frontBody();
+  if (angle === 'arriba') body = topBody();
+  else if (angle === 'frente') body = frontBody();
   else if (angle === 'diagonal') {
     body = '<polygon class="mq-floor-diag" points="6,90 62,90 96,78 40,78"/>'
       + '<g transform="translate(8 2) scale(0.84 0.97) skewY(-2.5)">' + sideBody() + '</g>';
   } else body = sideBody();
 
-  const angleLabel = angle === 'frente' ? 'de frente' : angle === 'diagonal' ? 'en diagonal' : 'de lado';
+  const angleLabel = angle === 'arriba' ? 'desde arriba' : angle === 'frente' ? 'de frente' : angle === 'diagonal' ? 'en diagonal' : 'de lado';
+  // En planta no hay línea de suelo: se dibuja el suelo visto desde arriba
+  const backdrop = angle === 'arriba'
+    ? '<rect class="mq-planfloor" x="2" y="2" width="96" height="96" rx="8"/>'
+      + L(2, 26, 98, 26, 'mq-plangrid') + L(2, 50, 98, 50, 'mq-plangrid') + L(2, 74, 98, 74, 'mq-plangrid')
+      + L(26, 2, 26, 98, 'mq-plangrid') + L(50, 2, 50, 98, 'mq-plangrid') + L(74, 2, 74, 98, 'mq-plangrid')
+      + '<ellipse class="mq-shadow" cx="50" cy="52" rx="36" ry="40"/>'
+    : scene + ground;
   return '<svg class="mannequin mq-' + ex.type + ' mq-angle-' + angle + (big ? ' big' : '')
     + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado ' + angleLabel + ': ' + esc(ex.name) + '">'
-    + scene + ground + body + '</svg>';
+    + backdrop + body + '</svg>';
 }
 
 /* ---------------- Perfil ---------------- */
@@ -701,7 +872,7 @@ function exerciseModal(id, onClose) {
   const e = findExercise(id); if (!e) return;
   const w = startWeight(e); const adv = progressionAdvice(e);
   let angle = 'lado'; let paused = false;
-  const angles = [['lado', 'De lado'], ['diagonal', 'Diagonal'], ['frente', 'De frente']];
+  const angles = [['lado', 'De lado'], ['diagonal', 'Diagonal'], ['frente', 'De frente'], ['arriba', 'De arriba']];
   openModal('<div class="mq-modal-head"><h2>' + esc(e.name) + '</h2>'
     + '<button class="btn mq-x" id="mqClose" type="button" aria-label="Cerrar">✕</button></div>'
     + '<div id="mqWrap">' + mannequin(e, true, angle) + '</div>'
@@ -1336,7 +1507,7 @@ function openHelp() {
   openModal('<h2>❓ Ayuda</h2><p class="muted">Guía sencilla de tu app. Tus datos se guardan solo en este móvil.</p>'
     + sec('1. Tu perfil', 'En <strong>Perfil</strong> pones tu nombre, edad, altura, peso, actividad, experiencia, días, material y objetivo. Con eso la app calcula tu entrenamiento, tus pesos para empezar y tu comida orientativa. Si eliges «Mujer», la app cambia a aspecto rosa 🌹, el maniquí es mujer y los pesos se adaptan.')
     + sec('2. Pantalla Hoy', 'Ves tus 3 prioridades: pasos, peso y proteína. Con los botones grandes apuntas <strong>+ Pasos</strong>, <strong>+ Peso</strong> o empiezas a <strong>Entrenar</strong>. Ahí también marcas tu medicación del día.')
-    + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado a pantalla completa, con tres ángulos (de lado, diagonal y de frente), pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo.')
+    + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado a pantalla completa, con cuatro ángulos (de lado, diagonal, de frente y de arriba), pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo.')
     + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
     + sec('5. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
     + sec('6. Progreso', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana.')
@@ -1347,7 +1518,7 @@ function openHelp() {
     + sec('11. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
     + sec('12. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
     + '<p class="muted small">Esta app orienta sobre hábitos saludables; no diagnostica ni sustituye a tu médico.</p>'
-    + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong></p>'
+    + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong> · ' + APP_VERSION + '</p>'
     + '<button class="btn btn-primary btn-block" id="helpClose" type="button">Cerrar ayuda</button>');
   $('#helpClose').onclick = closeModal;
 }
@@ -1385,7 +1556,7 @@ function printSummary() {
       + actDates.map((d) => '<tr><td>' + fmtDate(d) + '</td><td>' + (S.activity[d].steps || 0) + '</td><td>' + round1(S.activity[d].km || 0) + '</td></tr>').join('') + '</table>'
       : '<p>Sin actividad registrada.</p>')
     + '<p>Sesiones de entrenamiento guardadas: ' + S.sessions.length + '</p>'
-    + '<p class="muted">Creado por ELDOMTECS INNOVACIONES Y MUSE</p>'
+    + '<p class="muted">Creado por ELDOMTECS INNOVACIONES Y MUSE · ' + APP_VERSION + '</p>'
     + '<script>window.onload=function(){window.print()}<\/script></body></html>');
   w.document.close();
 }

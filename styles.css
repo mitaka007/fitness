@@ -133,8 +133,8 @@ th,td{padding:8px 6px; border-bottom:1px solid var(--border); text-align:left; v
 .mq-modal-head{display:flex; align-items:flex-start; gap:10px}
 .mq-modal-head h2{flex:1; font-size:1.3rem; margin:.2em 0 .5em}
 .mq-x{flex:0 0 auto; min-width:52px; font-size:1.1rem}
-.anglebar{display:flex; gap:8px; margin:12px 0 4px}
-.anglebar .btn{flex:1; padding:12px 4px}
+.anglebar{display:flex; gap:6px; margin:12px 0 4px}
+.anglebar .btn{flex:1; padding:12px 2px; font-size:.92rem}
 .mq-muscle-dot{display:inline-block; width:12px; height:12px; border-radius:50%; background:#f59e0b; vertical-align:-1px}
 .mq-scene{fill:var(--surface2)}
 .mq-decor{fill:var(--accent-soft)}
@@ -203,6 +203,25 @@ body.female .mq-prop-fill{fill:#dfa9c2}
 .mq-a-legpress{animation:mq-k-legpress 1.7s ease-in-out infinite}
 .mq-a-lunge{animation:mq-k-lunge 1.7s ease-in-out infinite}
 .mq-a-plank{animation:mq-k-plank 1.9s ease-in-out infinite}
+/* Vista de arriba (cenital): suelo en planta y animaciones propias */
+.mq-planfloor{fill:var(--accent-soft); opacity:.45}
+.mq-plangrid{stroke:var(--muted); stroke-width:1.2; opacity:.35}
+@keyframes mq-k-topopen{0%,100%{transform:scale(.86,1)}50%{transform:scale(1.06,1)}}
+@keyframes mq-k-toppush{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+@keyframes mq-k-topbob{0%,100%{transform:translateY(0)}50%{transform:translateY(3.5px)}}
+@keyframes mq-k-toppull{0%,100%{transform:translateY(-4px)}50%{transform:translateY(9px)}}
+@keyframes mq-k-toprow{0%,100%{transform:translate(0,4px)}50%{transform:translate(-3px,-9px)}}
+@keyframes mq-k-topsquat{0%,100%{transform:translateY(-3px) scale(1)}50%{transform:translateY(5px) scale(1.05)}}
+@keyframes mq-k-tophinge{0%,100%{transform:translateY(3px)}50%{transform:translateY(-6px)}}
+@keyframes mq-k-toplegpress{0%,100%{transform:translateY(6px)}50%{transform:translateY(-4px)}}
+.mq-a-topopen{animation:mq-k-topopen 1.7s ease-in-out infinite}
+.mq-a-toppush{animation:mq-k-toppush 1.7s ease-in-out infinite}
+.mq-a-topbob{animation:mq-k-topbob 1.9s ease-in-out infinite}
+.mq-a-toppull{animation:mq-k-toppull 1.7s ease-in-out infinite}
+.mq-a-toprow{animation:mq-k-toprow 1.6s ease-in-out infinite}
+.mq-a-topsquat{animation:mq-k-topsquat 1.8s ease-in-out infinite; transform-origin:50px 48px}
+.mq-a-tophinge{animation:mq-k-tophinge 1.9s ease-in-out infinite}
+.mq-a-toplegpress{animation:mq-k-toplegpress 1.7s ease-in-out infinite}
 .mq-paused *{animation-play-state:paused !important}
 @media (prefers-reduced-motion: reduce){ .mq-move{animation:none !important} }
 .timer{
