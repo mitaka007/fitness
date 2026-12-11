@@ -1,0 +1,1107 @@
+'use strict';
+/* ELDOMTECS Salud y Forma Física — PWA local-first
+   Creado por ELDOMTECS INNOVACIONES Y MUSE.
+   Los datos se guardan solo en este dispositivo (localStorage). */
+const LS_KEY = 'eldomtecs_salud_v1';
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const todayISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const diffDays = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+const fmtDate = (iso) => { if (!iso) return '—'; const d = new Date(iso + 'T12:00:00'); return d.toLocaleDateString('es-ES', {day:'numeric', month:'short', year:'numeric'}); };
+const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
+const round1 = (n) => Math.round(n * 10) / 10;
+const roundPlate = (n) => Math.max(1, Math.round(n / 0.5) * 0.5);
+
+function defaultState() {
+  return {
+    profile: null,               // {name, sex, age, heightCm, weightKg, waistCm, activity, experience, days, equipment, goal, bigText}
+    weights: [],                 // {date, kg, fatPct, muscleKg, waterPct}
+    activity: {},                // fecha -> {steps, km}
+    bp: [],                      // {date, time, sys, dia, pulse}
+    meds: [],                    // {id, name, dose, times:[], withFood, stock, start, end, notes}
+    medLogs: {},                 // 'medId|fecha|hora' -> true
+    cycle: { enabled: false, periods: [], cycleLen: 28, periodLen: 5 },
+    diet: { likes: '', allergies: '', swaps: {} },
+    nutrition: {},               // fecha -> {protein, water}
+    shopping: {},                // item -> true
+    sessions: [],                // {date, title, sets:[{ex, kg, reps}]}
+    lastWeights: {},             // ejercicio -> {kg, reps, sets}
+    reminders: { workout: true, weigh: true, bp: true, meds: true, cycle: true },
+    goals: []
+  };
+}
+let S = load();
+function load() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return defaultState();
+    const parsed = JSON.parse(raw);
+    return Object.assign(defaultState(), parsed);
+  } catch (e) { return defaultState(); }
+}
+function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar en este dispositivo'); } }
+
+let view = 'hoy';
+let planTab = 'entreno';
+let session = null;      // sesión guiada en curso
+let restTimer = null;    // {end, interval, paused, remaining}
+let bpPhotoURL = null;   // solo en memoria, no se guarda la foto
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* ---------------- Ejercicios y pesos ----------------
+   factor = fracción del peso de referencia (IMC 22 según altura).
+   Pesos conservadores para empezar, nunca el máximo. */
+const EXERCISES = {
+  gimnasio: [
+    {id:'press-banca', name:'Press de banca con barra', muscle:'Pecho, hombros y tríceps', type:'push', sets:3, reps:'8-12', rest:90, factor:0.45, unit:'total', how:'Túmbate en el banco, baja la barra al pecho con control y empuja hacia arriba sin rebotar.'},
+    {id:'jalon', name:'Jalón al pecho en polea', muscle:'Espalda y bíceps', type:'pull', sets:3, reps:'10-12', rest:75, factor:0.40, unit:'total', how:'Siéntate, agarra la barra ancha y tira hacia la parte alta del pecho juntando los omóplatos.'},
+    {id:'sentadilla', name:'Sentadilla con barra o en multipower', muscle:'Piernas y glúteos', type:'squat', sets:3, reps:'8-10', rest:120, factor:0.55, unit:'total', how:'Pies a la anchura de los hombros, baja como si te sentaras y sube empujando con todo el pie.'},
+    {id:'peso-muerto-rumano', name:'Peso muerto rumano con barra', muscle:'Femoral, glúteos y espalda baja', type:'hinge', sets:3, reps:'8-10', rest:120, factor:0.55, unit:'total', how:'Cadera hacia atrás con la espalda recta y la barra pegada a las piernas; nota el estiramiento trasero.'},
+    {id:'press-hombro', name:'Press de hombros con mancuernas', muscle:'Hombros', type:'push', sets:3, reps:'8-12', rest:75, factor:0.14, unit:'mancuerna', how:'Sentado o de pie, empuja las mancuernas hacia arriba sin arquear la espalda.'},
+    {id:'remo-maquina', name:'Remo en máquina o polea baja', muscle:'Espalda', type:'pull', sets:3, reps:'10-12', rest:75, factor:0.40, unit:'total', how:'Tira del agarre hacia el abdomen con el pecho abierto y sin balancearte.'},
+    {id:'prensa', name:'Prensa de piernas', muscle:'Piernas', type:'leg', sets:3, reps:'10-12', rest:90, factor:0.90, unit:'total', how:'Empuja la plataforma sin bloquear las rodillas al final y baja con control.'},
+    {id:'curl-biceps', name:'Curl de bíceps con mancuernas', muscle:'Bíceps', type:'pull', sets:2, reps:'10-15', rest:60, factor:0.09, unit:'mancuerna', how:'Codos pegados al cuerpo, sube y baja despacio sin balancear el tronco.'},
+    {id:'plancha', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'Antebrazos en el suelo, cuerpo en línea recta y abdomen apretado, respirando.'}
+  ],
+  casa: [
+    {id:'press-suelo', name:'Press con mancuernas en el suelo', muscle:'Pecho, hombros y tríceps', type:'push', sets:3, reps:'8-12', rest:90, factor:0.15, unit:'mancuerna', how:'Túmbate en el suelo con las rodillas flexionadas, baja hasta tocar con los codos y empuja.'},
+    {id:'remo-mancuerna', name:'Remo con mancuerna a una mano', muscle:'Espalda y bíceps', type:'pull', sets:3, reps:'10-12 por lado', rest:75, factor:0.18, unit:'mancuerna', how:'Apoya una rodilla y una mano en una silla; tira de la mancuerna hacia la cadera.'},
+    {id:'sentadilla-goblet', name:'Sentadilla goblet con mancuerna', muscle:'Piernas y glúteos', type:'squat', sets:3, reps:'8-12', rest:90, factor:0.22, unit:'total', how:'Sujeta una mancuerna junto al pecho, baja como si te sentaras y sube empujando con los pies.'},
+    {id:'peso-muerto-manc', name:'Peso muerto rumano con mancuernas', muscle:'Femoral y glúteos', type:'hinge', sets:3, reps:'8-12', rest:90, factor:0.18, unit:'mancuerna', how:'Cadera hacia atrás, espalda recta y mancuernas pegadas a las piernas.'},
+    {id:'press-hombro-casa', name:'Press de hombros con mancuernas', muscle:'Hombros', type:'push', sets:3, reps:'8-12', rest:75, factor:0.11, unit:'mancuerna', how:'De pie o sentado, empuja hacia arriba sin arquear la espalda.'},
+    {id:'zancadas', name:'Zancadas con mancuernas', muscle:'Piernas y glúteos', type:'leg', sets:3, reps:'8-10 por pierna', rest:90, factor:0.11, unit:'mancuerna', how:'Da un paso largo, baja recto y vuelve empujando con la pierna delantera.'},
+    {id:'curl-casa', name:'Curl de bíceps con mancuernas', muscle:'Bíceps', type:'pull', sets:2, reps:'10-15', rest:60, factor:0.08, unit:'mancuerna', how:'Codos pegados al cuerpo, movimiento lento y controlado.'},
+    {id:'plancha-casa', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'Cuerpo en línea recta, abdomen apretado y respiración tranquila.'}
+  ],
+  sin: [
+    {id:'flexiones', name:'Flexiones (pared, mesa o suelo)', muscle:'Pecho, hombros y tríceps', type:'push', sets:3, reps:'6-15', rest:75, factor:0, unit:'corporal', how:'Elige la altura que te permita bajar con control manteniendo el cuerpo recto.'},
+    {id:'sentadilla-silla', name:'Sentadilla a una silla', muscle:'Piernas y glúteos', type:'squat', sets:3, reps:'10-15', rest:75, factor:0, unit:'corporal', how:'Toca la silla con los glúteos sin sentarte del todo y vuelve a subir.'},
+    {id:'puente', name:'Puente de glúteos', muscle:'Glúteos y femoral', type:'hinge', sets:3, reps:'12-15', rest:60, factor:0, unit:'corporal', how:'Túmbate boca arriba, empuja con los talones y aprieta los glúteos arriba 1 segundo.'},
+    {id:'remo-mesa', name:'Remo bajo una mesa firme', muscle:'Espalda y bíceps', type:'pull', sets:3, reps:'8-12', rest:75, factor:0, unit:'corporal', how:'Bajo una mesa sólida, tira del pecho hacia el borde con el cuerpo recto. Si no es segura, sáltalo.'},
+    {id:'zancada-sin', name:'Zancadas sin peso', muscle:'Piernas y glúteos', type:'leg', sets:3, reps:'8-10 por pierna', rest:75, factor:0, unit:'corporal', how:'Paso largo, baja recto y vuelve. Agárrate a una pared si pierdes el equilibrio.'},
+    {id:'plancha-sin', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'Antebrazos en el suelo y cuerpo en línea recta, sin hundir la cadera.'}
+  ]
+};
+const SPLITS = {
+  2: [['Día A — Cuerpo completo', [0,1,2,7]], ['Día B — Cuerpo completo', [3,4,5,8]]],
+  3: [['Día A — Empuje y pierna', [0,2,4,8]], ['Día B — Tirón y glúteo', [1,3,5,7]], ['Día C — Cuerpo completo', [0,1,2,3]]],
+  4: [['Día A — Torso', [0,1,4,5]], ['Día B — Pierna', [2,3,6,8]], ['Día C — Torso', [0,1,4,7]], ['Día D — Pierna y glúteo', [2,3,6,8]]],
+  5: [['Día A — Empuje', [0,4,7]], ['Día B — Tirón', [1,5,7]], ['Día C — Pierna', [2,3,6]], ['Día D — Torso', [0,1,4]], ['Día E — Pierna y abdomen', [2,3,8]]]
+};
+function planDays() {
+  const p = S.profile; if (!p) return [];
+  const list = EXERCISES[p.equipment] || EXERCISES.casa;
+  const split = SPLITS[Math.min(5, Math.max(2, p.days || 3))] || SPLITS[3];
+  return split.map(([title, idx]) => ({
+    title,
+    exercises: idx.map((i) => list[Math.min(i, list.length - 1)]).filter(Boolean)
+      .filter((e, i, a) => a.indexOf(e) === i)
+  }));
+}
+function startWeight(ex) {
+  const p = S.profile; if (!p || !ex.factor) return null;
+  const refKg = 22 * Math.pow((p.heightCm || 170) / 100, 2); // peso de referencia, no el peso total
+  let f = ex.factor;
+  if (p.sex === 'mujer') f *= (ex.type === 'leg' || ex.type === 'squat' || ex.type === 'hinge') ? 0.75 : 0.55;
+  const expF = { principiante: 0.7, intermedio: 0.9, avanzado: 1.05 }[p.experience] || 0.7;
+  let ageF = 1; if (p.age >= 60) ageF = 0.75; else if (p.age >= 50) ageF = 0.85; else if (p.age >= 40) ageF = 0.92;
+  const mid = refKg * f * expF * ageF;
+  const lo = roundPlate(mid * 0.8), hi = Math.max(lo + 0.5, roundPlate(mid * 1.15));
+  return { lo, hi, unit: ex.unit === 'mancuerna' ? 'por mancuerna' : 'en total' };
+}
+function progressionAdvice(ex) {
+  const last = S.lastWeights[ex.id]; if (!last) return '';
+  const maxReps = parseInt(String(ex.reps).split('-')[1], 10);
+  if (isNaN(maxReps)) return '';
+  if (last.reps >= maxReps) return 'La última vez llegaste al tope de repeticiones: prueba a subir un poco el peso (0,5–2,5 kg) si la técnica fue buena.';
+  if (last.reps < parseInt(ex.reps, 10)) return 'La última vez costó llegar al mínimo: mantén o baja un poco el peso hasta dominarlo.';
+  return 'Mantén este peso hasta llegar al tope de repeticiones en todas las series.';
+}
+
+/* ---------------- Maniquí animado (SVG + CSS) ---------------- */
+function mannequin(ex, big) {
+  const female = S.profile && S.profile.sex === 'mujer';
+  const hair = female ? '<circle class="mq-hair" cx="58" cy="14" r="5"/><path class="mq-hair" d="M58 16 q10 4 8 18 l-6 0 q1-10 -4-14 z"/>' : '';
+  const top = female ? '<line class="mq-top" x1="50" y1="34" x2="50" y2="48"/>' : '';
+  const weights = (ex.unit === 'mancuerna' || ex.unit === 'total')
+    ? '<circle class="mq-weight" cx="24" cy="58" r="6"/><circle class="mq-weight" cx="76" cy="58" r="6"/>' : '';
+  return '<svg class="mannequin mq-' + ex.type + (big ? ' big' : '') + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado: ' + esc(ex.name) + '">'
+    + '<g class="mq-body mq-anim">'
+    + hair
+    + '<circle class="mq-head" cx="50" cy="18" r="9"/>'
+    + '<g class="mq-torso mq-anim"><line class="mq-line" x1="50" y1="27" x2="50" y2="55"/>' + top
+    + '<g class="mq-arm mq-anim"><line class="mq-line" x1="50" y1="34" x2="28" y2="56"/><line class="mq-line" x1="50" y1="34" x2="72" y2="56"/></g></g>'
+    + '<g class="mq-legs mq-anim"><line class="mq-line" x1="50" y1="55" x2="38" y2="86"/><line class="mq-line" x1="50" y1="55" x2="62" y2="86"/></g>'
+    + weights
+    + '</g></svg>';
+}
+
+/* ---------------- Perfil ---------------- */
+function profileView() {
+  const p = S.profile || {};
+  const sel = (name, opts, val) => '<select name="' + name + '">' + opts.map(([v, l]) =>
+    '<option value="' + v + '"' + (String(val) === String(v) ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
+  return '<h1>' + (S.profile ? 'Tu perfil' : 'Empecemos por tu punto de partida') + '</h1>'
+    + '<p class="muted">Sin cuentas y sin nube: tus datos se quedan en este móvil. Puedes exportar una copia cuando quieras.</p>'
+    + '<form id="profileForm" class="card">'
+    + '<label>Nombre</label><input name="name" value="' + esc(p.name || '') + '" autocomplete="name" placeholder="Tu nombre">'
+    + '<label>Sexo</label>' + sel('sex', [['hombre','Hombre'],['mujer','Mujer']], p.sex || 'hombre')
+    + '<div class="row"><div><label>Edad (años)</label><input name="age" type="number" min="10" max="100" value="' + esc(p.age || '') + '" required></div>'
+    + '<div><label>Altura (cm)</label><input name="heightCm" type="number" min="120" max="230" value="' + esc(p.heightCm || '') + '" required></div></div>'
+    + '<div class="row"><div><label>Peso (kg)</label><input name="weightKg" type="number" step="0.1" min="30" max="350" value="' + esc(p.weightKg || '') + '" required></div>'
+    + '<div><label>Cintura (cm, opcional)</label><input name="waistCm" type="number" step="0.5" min="40" max="250" value="' + esc(p.waistCm || '') + '"></div></div>'
+    + '<label>Trabajo y actividad diaria</label>' + sel('activity', [['sedentario','Sedentario (oficina, poco movimiento)'],['ligero','Ligero (de pie parte del día)'],['activo','Activo (trabajo físico)'],['muy-activo','Muy activo']], p.activity || 'ligero')
+    + '<label>Experiencia entrenando</label>' + sel('experience', [['principiante','Principiante'],['intermedio','Intermedio'],['avanzado','Avanzado']], p.experience || 'principiante')
+    + '<div class="row"><div><label>Días por semana</label>' + sel('days', [[2,'2 días'],[3,'3 días'],[4,'4 días'],[5,'5 días']], p.days || 3) + '</div>'
+    + '<div><label>Material</label>' + sel('equipment', [['gimnasio','Gimnasio'],['casa','Casa con mancuernas'],['sin','Sin material']], p.equipment || 'casa') + '</div></div>'
+    + '<label>Objetivo</label>' + sel('goal', [['grasa-musculo','Perder grasa y ganar músculo'],['perder-peso','Perder peso'],['musculo','Ganar músculo'],['salud','Salud y mantenerme en forma']], p.goal || 'grasa-musculo')
+    + '<div class="checkrow"><input type="checkbox" id="bigText" ' + (p.bigText ? 'checked' : '') + '><label for="bigText">Modo sencillo: letra más grande</label></div>'
+    + '<button class="btn btn-primary btn-block btn-big" type="submit">Guardar perfil</button>'
+    + '</form>'
+    + (S.profile ? dataCard() : '')
+    + '<div class="card amber"><strong>Importante:</strong> esta app orienta, no diagnostica ni sustituye a tu médico. Ante dolor, mareo o cifras muy altas, para y consulta.</div>';
+}
+function dataCard() {
+  return '<div class="card"><h2>Tus datos</h2>'
+    + '<p class="muted small">Copia de seguridad en un archivo JSON. Guárdala donde quieras; al importarla se sustituyen los datos de este móvil.</p>'
+    + '<div class="row"><button class="btn" id="exportBtn" type="button">Exportar copia</button>'
+    + '<label class="btn" style="margin:0">Importar copia<input type="file" id="importFile" accept="application/json,.json" hidden></label></div>'
+    + '<div class="row" style="margin-top:10px"><button class="btn" id="printBtn" type="button">Resumen para el médico (imprimir / PDF)</button></div>'
+    + '<div class="row" style="margin-top:10px"><button class="btn btn-danger" id="wipeBtn" type="button">Borrar todos mis datos</button></div>'
+    + '</div>';
+}
+function bindProfile() {
+  const f = $('#profileForm'); if (!f) return;
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const prev = S.profile || {};
+    S.profile = {
+      name: String(fd.get('name') || '').trim(), sex: fd.get('sex'),
+      age: num(fd.get('age')), heightCm: num(fd.get('heightCm')), weightKg: num(fd.get('weightKg')),
+      waistCm: num(fd.get('waistCm')), activity: fd.get('activity'), experience: fd.get('experience'),
+      days: parseInt(fd.get('days'), 10), equipment: fd.get('equipment'), goal: fd.get('goal'),
+      bigText: $('#bigText').checked
+    };
+    if (S.profile.sex !== 'mujer') S.cycle.enabled = false;
+    if (!S.weights.length && S.profile.weightKg) S.weights.push({ date: todayISO(), kg: S.profile.weightKg });
+    save(); applyTheme(); toast('Perfil guardado'); view = 'hoy'; render();
+    void prev;
+  });
+  bindDataCard();
+}
+function bindDataCard() {
+  const ex = $('#exportBtn'); if (ex) ex.onclick = () => {
+    download('eldomtecs-salud-copia-' + todayISO() + '.json', JSON.stringify(S, null, 2), 'application/json');
+    toast('Copia descargada');
+  };
+  const imp = $('#importFile'); if (imp) imp.onchange = () => {
+    const file = imp.files[0]; if (!file) return;
+    file.text().then((txt) => {
+      try {
+        const data = JSON.parse(txt);
+        if (!data || typeof data !== 'object' || !('profile' in data)) throw new Error('formato');
+        if (!confirm('¿Importar esta copia? Se sustituirán los datos actuales de este móvil.')) return;
+        S = Object.assign(defaultState(), data); save(); applyTheme(); toast('Copia importada'); view = 'hoy'; render();
+      } catch (err) { toast('Ese archivo no es una copia válida'); }
+    });
+  };
+  const pr = $('#printBtn'); if (pr) pr.onclick = () => printSummary();
+  const wp = $('#wipeBtn'); if (wp) wp.onclick = () => {
+    if (confirm('¿Borrar TODOS tus datos de este móvil? No se puede deshacer.') &&
+        confirm('Seguro: perfil, pesos, tensión, medicación y ciclo se borrarán.')) {
+      S = defaultState(); save(); applyTheme(); view = 'perfil'; render(); toast('Datos borrados');
+    }
+  };
+}
+function download(name, content, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+/* ---------------- Hoy ---------------- */
+function latestWeight() { return S.weights.length ? S.weights[S.weights.length - 1] : null; }
+function todayActivity() { return S.activity[todayISO()] || { steps: 0, km: 0 }; }
+function caloriesProtein() {
+  const p = S.profile; if (!p) return null;
+  const w = (latestWeight() || {}).kg || p.weightKg || 70;
+  const actF = { sedentario: 1.2, ligero: 1.35, activo: 1.55, 'muy-activo': 1.75 }[p.activity] || 1.35;
+  const bmr = 10 * w + 6.25 * (p.heightCm || 170) - 5 * (p.age || 40) + (p.sex === 'mujer' ? -161 : 5);
+  let kcal = bmr * actF;
+  if (p.goal === 'grasa-musculo' || p.goal === 'perder-peso') kcal -= 350;
+  if (p.goal === 'musculo') kcal += 250;
+  return { kcal: Math.round(kcal / 10) * 10, protein: Math.round(w * 1.8) };
+}
+function medsDueToday() {
+  const t = todayISO(); const due = [];
+  S.meds.forEach((m) => {
+    if (m.start && t < m.start) return;
+    if (m.end && t > m.end) return;
+    (m.times || []).forEach((time) => due.push({ med: m, time, done: !!S.medLogs[m.id + '|' + t + '|' + time] }));
+  });
+  return due.sort((a, b) => a.time.localeCompare(b.time));
+}
+function hoyView() {
+  const p = S.profile;
+  const act = todayActivity(); const lw = latestWeight(); const cp = caloriesProtein();
+  const days = planDays();
+  const dow = (new Date().getDay() + 6) % 7; // lunes=0
+  const trainToday = days.length && dow < days.length ? days[dow] : null;
+  const due = medsDueToday(); const pendingMeds = due.filter((d) => !d.done);
+  const lowStock = S.meds.filter((m) => m.stock != null && m.stock <= 7);
+  const cycleAlert = cycleTodayAlert();
+  let h = '<h1>Hola' + (p.name ? ', ' + esc(p.name.split(' ')[0]) : '') + (p.sex === 'mujer' ? ' 🌹' : '') + '</h1>'
+    + '<p class="muted">' + new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }) + '</p>';
+  if (cycleAlert) h += '<div class="card ' + cycleAlert.cls + '"><strong>' + cycleAlert.title + '</strong><p>' + cycleAlert.text + '</p>'
+    + '<button class="btn" data-go="ciclo" type="button">Ver calendario</button></div>';
+  h += '<div class="card"><h2>Tus 3 prioridades de hoy</h2><div class="grid grid3">'
+    + '<div class="stat"><div class="v">' + (act.steps || 0).toLocaleString('es-ES') + '</div><div class="l">pasos · ' + round1(act.km || 0) + ' km</div></div>'
+    + '<div class="stat"><div class="v">' + (lw ? lw.kg : '—') + '</div><div class="l">kg' + (lw ? ' · ' + fmtDate(lw.date) : '') + '</div></div>'
+    + '<div class="stat"><div class="v">' + (cp ? cp.protein : '—') + ' g</div><div class="l">proteína objetivo</div></div>'
+    + '</div>'
+    + '<div class="grid grid3" style="margin-top:12px">'
+    + '<button class="btn btn-primary btn-big" id="addSteps" type="button">+ Pasos</button>'
+    + '<button class="btn btn-primary btn-big" id="addWeight" type="button">+ Peso</button>'
+    + '<button class="btn btn-primary btn-big" id="goTrain" type="button">Entrenar</button></div></div>';
+  if (due.length) {
+    h += '<div class="card"><h2>💊 Medicación de hoy</h2>'
+      + due.map((d) => '<div class="checkrow"><input type="checkbox" data-med="' + d.med.id + '" data-time="' + d.time + '" ' + (d.done ? 'checked' : '') + '>'
+        + '<label><strong>' + esc(d.time) + '</strong> · ' + esc(d.med.name) + ' ' + esc(d.med.dose || '') + (d.med.withFood ? ' · con comida' : '') + '</label></div>').join('')
+      + (pendingMeds.length ? '<p class="muted small">Te quedan ' + pendingMeds.length + ' toma(s) hoy.</p>' : '<p>✅ Todas las tomas de hoy hechas.</p>')
+      + '</div>';
+  }
+  if (lowStock.length) h += '<div class="card amber"><strong>⚠ Pocas pastillas:</strong> '
+    + lowStock.map((m) => esc(m.name) + ' (' + m.stock + ')').join(', ') + '. Pide reposición con tiempo.</div>';
+  h += '<div class="card"><h2>' + (trainToday ? 'Entrenamiento de hoy' : 'Hoy toca descanso') + '</h2>';
+  if (trainToday) {
+    h += '<p><strong>' + esc(trainToday.title) + '</strong></p>'
+      + trainToday.exercises.map((e) => exerciseRow(e)).join('')
+      + '<button class="btn btn-primary btn-block btn-big" id="startSession" type="button">Empezar sesión guiada</button>';
+  } else {
+    h += '<p class="muted">Camina, estira y duerme bien: el descanso también construye músculo. Tu próximo día está en Plan.</p>'
+      + '<button class="btn btn-block" data-go="plan" type="button">Ver mi plan</button>';
+  }
+  h += '</div>';
+  if (cp) h += '<div class="card"><h2>Comida de hoy (orientativo)</h2><div class="grid grid2">'
+    + '<div class="stat"><div class="v">' + cp.kcal.toLocaleString('es-ES') + '</div><div class="l">kcal aproximadas</div></div>'
+    + '<div class="stat"><div class="v">' + cp.protein + ' g</div><div class="l">proteína</div></div></div>'
+    + '<p class="muted small">Estimación según tu perfil y objetivo. Ajusta con tu médico o dietista si tienes alguna condición.</p></div>';
+  const bp = S.bp[S.bp.length - 1];
+  if (bp) h += '<div class="card"><h2>Última tensión arterial</h2><p style="font-size:1.4rem"><strong>'
+    + bp.sys + '/' + bp.dia + '</strong> mmHg' + (bp.pulse ? ' · pulso ' + bp.pulse : '') + '</p>'
+    + '<p class="muted small">' + fmtDate(bp.date) + ' · ' + bpClass(bp.sys, bp.dia).label + ' (orientativo)</p></div>';
+  return h;
+}
+function exerciseRow(e) {
+  const w = startWeight(e);
+  return '<div class="exercise" data-ex="' + e.id + '">' + mannequin(e)
+    + '<div class="info"><div class="name">' + esc(e.name) + '</div>'
+    + '<div class="muted small">' + e.sets + ' × ' + esc(e.reps) + ' · descanso ' + e.rest + ' s</div>'
+    + (w ? '<div class="small"><strong>Peso para empezar: ' + w.lo + '–' + w.hi + ' kg</strong> ' + w.unit + '</div>'
+         : '<div class="small">Con tu peso corporal</div>')
+    + '</div><span aria-hidden="true">›</span></div>';
+}
+function bindHoy() {
+  $$('[data-go]').forEach((b) => b.onclick = () => { view = b.dataset.go; render(); });
+  const as = $('#addSteps'); if (as) as.onclick = () => quickSteps();
+  const aw = $('#addWeight'); if (aw) aw.onclick = () => quickWeight();
+  const gt = $('#goTrain'); if (gt) gt.onclick = () => { view = 'plan'; planTab = 'entreno'; render(); };
+  const ss = $('#startSession'); if (ss) ss.onclick = () => {
+    const days = planDays(); const dow = (new Date().getDay() + 6) % 7;
+    startSession(days[Math.min(dow, days.length - 1)]);
+  };
+  $$('[data-med]').forEach((c) => c.onchange = () => toggleMed(c.dataset.med, c.dataset.time, c.checked));
+  bindExerciseRows();
+}
+function quickSteps() {
+  openModal('<h2>Añadir pasos de hoy</h2>'
+    + '<label>Pasos</label><input id="qSteps" type="number" min="0" inputmode="numeric" placeholder="Ej.: 6500">'
+    + '<label>Kilómetros (opcional; si lo dejas vacío se estima)</label><input id="qKm" type="number" step="0.1" min="0" inputmode="decimal">'
+    + '<p class="muted small">Apúntalos desde tu reloj Samsung o el móvil. Esta versión no se conecta sola al reloj.</p>'
+    + '<button class="btn btn-primary btn-block btn-big" id="qSave" type="button">Guardar</button>');
+  $('#qSave').onclick = () => {
+    const steps = num($('#qSteps').value); if (steps == null) return toast('Escribe los pasos');
+    let km = num($('#qKm').value); if (km == null) km = round1(steps * 0.00075);
+    S.activity[todayISO()] = { steps: Math.round(steps), km }; save(); closeModal(); render(); toast('Pasos guardados');
+  };
+}
+function quickWeight() {
+  openModal('<h2>Registrar peso</h2>'
+    + '<label>Peso (kg)</label><input id="qKg" type="number" step="0.1" min="30" max="350" inputmode="decimal">'
+    + '<div class="row"><div><label>Grasa % (opcional)</label><input id="qFat" type="number" step="0.1" min="2" max="70"></div>'
+    + '<div><label>Músculo kg (opcional)</label><input id="qMuscle" type="number" step="0.1" min="5" max="120"></div></div>'
+    + '<label>Agua % (opcional)</label><input id="qWater" type="number" step="0.1" min="20" max="80">'
+    + '<p class="muted small">Pésate a la misma hora, mejor por la mañana. Los datos de composición de básculas domésticas son aproximados.</p>'
+    + '<button class="btn btn-primary btn-block btn-big" id="qSave" type="button">Guardar</button>');
+  $('#qSave').onclick = () => {
+    const kg = num($('#qKg').value); if (kg == null) return toast('Escribe el peso');
+    const entry = { date: todayISO(), kg };
+    const fat = num($('#qFat').value), mus = num($('#qMuscle').value), wat = num($('#qWater').value);
+    if (fat != null) entry.fatPct = fat; if (mus != null) entry.muscleKg = mus; if (wat != null) entry.waterPct = wat;
+    S.weights = S.weights.filter((w) => w.date !== entry.date); S.weights.push(entry);
+    S.weights.sort((a, b) => a.date.localeCompare(b.date));
+    if (S.profile) S.profile.weightKg = kg;
+    save(); closeModal(); render(); toast('Peso guardado');
+  };
+}
+
+/* ---------------- Plan: entrenamiento ---------------- */
+function planView() {
+  const tabs = [['entreno','🏋️ Entrenamiento'],['dieta','🥗 Dieta']];
+  let h = '<h1>Tu plan</h1><div class="row" role="tablist">'
+    + tabs.map(([id, l]) => '<button class="btn' + (planTab === id ? ' btn-primary' : '') + '" data-plantab="' + id + '" type="button">' + l + '</button>').join('')
+    + '</div>';
+  h += planTab === 'dieta' ? dietView() : trainingView();
+  return h;
+}
+function trainingView() {
+  const days = planDays();
+  let h = '<p class="muted">Toca un ejercicio para ver el maniquí en grande. El peso indicado es <strong>para empezar, en kg</strong>, no tu máximo: la primera sesión usa el extremo bajo.</p>';
+  days.forEach((d, i) => {
+    h += '<div class="card"><h2>' + esc(d.title) + '</h2>'
+      + d.exercises.map((e) => exerciseRow(e)).join('')
+      + '<button class="btn btn-primary btn-block" data-session="' + i + '" type="button">Empezar sesión guiada (series, descanso y kg)</button></div>';
+  });
+  h += '<div class="card amber"><strong>Seguridad:</strong> calienta 5 minutos caminando o con movilidad. Si un ejercicio duele (dolor articular, no cansancio muscular), para y sustitúyelo. Con lesiones o enfermedades, consulta antes con un profesional.</div>';
+  return h;
+}
+function findExercise(id) {
+  for (const k in EXERCISES) { const e = EXERCISES[k].find((x) => x.id === id); if (e) return e; }
+  return null;
+}
+function bindExerciseRows() {
+  $$('[data-ex]').forEach((el) => el.onclick = () => exerciseModal(el.dataset.ex));
+}
+function exerciseModal(id) {
+  const e = findExercise(id); if (!e) return;
+  const w = startWeight(e); const adv = progressionAdvice(e);
+  openModal('<h2>' + esc(e.name) + '</h2>'
+    + '<div id="mqWrap">' + mannequin(e, true) + '</div>'
+    + '<div class="row" style="margin:10px 0"><button class="btn" id="mqPause" type="button">⏸ Pausar</button></div>'
+    + '<p><span class="chip">' + e.sets + ' series × ' + esc(e.reps) + '</span>'
+    + '<span class="chip">Descanso ' + e.rest + ' s</span><span class="chip">' + esc(e.muscle) + '</span></p>'
+    + (w ? '<p style="font-size:1.15rem"><strong>Peso para empezar: ' + w.lo + '–' + w.hi + ' kg</strong> ' + w.unit + '</p>'
+         : '<p style="font-size:1.15rem"><strong>Con tu peso corporal</strong></p>')
+    + '<p>' + esc(e.how) + '</p>'
+    + (adv ? '<p class="muted">' + esc(adv) + '</p>' : '')
+    + '<button class="btn btn-block" id="mqClose" type="button">Cerrar</button>');
+  let paused = false;
+  $('#mqPause').onclick = () => {
+    paused = !paused;
+    $('#mqWrap svg').classList.toggle('mq-paused', paused);
+    $('#mqPause').textContent = paused ? '▶ Seguir' : '⏸ Pausar';
+  };
+  $('#mqClose').onclick = closeModal;
+}
+
+/* ---------------- Sesión guiada + temporizador ---------------- */
+function startSession(day) {
+  if (!day) return;
+  session = {
+    title: day.title, date: todayISO(),
+    items: day.exercises.map((e) => ({
+      exId: e.id,
+      sets: Array.from({ length: e.sets }, () => {
+        const last = S.lastWeights[e.id]; const w = startWeight(e);
+        return { kg: last ? last.kg : (w ? w.lo : ''), reps: last ? last.reps : '', done: false };
+      })
+    }))
+  };
+  view = 'sesion'; render(); window.scrollTo(0, 0);
+}
+function sessionView() {
+  if (!session) return '<h1>Sin sesión en curso</h1><button class="btn btn-primary" data-go="plan" type="button">Ir al plan</button>';
+  let h = '<h1>' + esc(session.title) + '</h1><p class="muted">Marca cada serie al terminarla: empezará el descanso solo.</p>'
+    + '<div id="timerSlot"></div>';
+  session.items.forEach((item, i) => {
+    const e = findExercise(item.exId);
+    h += '<div class="card"><div class="exercise" data-ex="' + e.id + '">' + mannequin(e)
+      + '<div class="info"><div class="name">' + (i + 1) + '. ' + esc(e.name) + '</div>'
+      + '<div class="muted small">' + item.sets.length + ' × ' + esc(e.reps) + ' · descanso ' + e.rest + ' s · ' + esc(e.muscle) + '</div></div></div>';
+    item.sets.forEach((s, j) => {
+      h += '<div class="setrow"><strong>S' + (j + 1) + '</strong>'
+        + '<input type="number" step="0.5" min="0" inputmode="decimal" placeholder="kg" value="' + esc(s.kg) + '" data-kg="' + i + '-' + j + '" aria-label="Kilos serie ' + (j + 1) + '">'
+        + '<input type="number" min="0" inputmode="numeric" placeholder="reps" value="' + esc(s.reps) + '" data-reps="' + i + '-' + j + '" aria-label="Repeticiones serie ' + (j + 1) + '">'
+        + '<button class="btn done-btn' + (s.done ? ' btn-primary' : '') + '" data-done="' + i + '-' + j + '" type="button">' + (s.done ? '✅ Hecha' : 'Hecha') + '</button></div>';
+    });
+    const adv = progressionAdvice(e);
+    if (adv) h += '<p class="muted small">' + esc(adv) + '</p>';
+    h += '<button class="btn btn-ghost" data-swap="' + i + '" type="button">Cambiar ejercicio (duele / falta material)</button></div>';
+  });
+  h += '<button class="btn btn-primary btn-block btn-big" id="finishSession" type="button">Terminar y guardar sesión</button>'
+    + '<button class="btn btn-block" id="cancelSession" type="button" style="margin-top:10px">Cancelar sin guardar</button>';
+  return h;
+}
+function bindSession() {
+  bindExerciseRows();
+  $$('[data-go]').forEach((b) => b.onclick = () => { view = b.dataset.go; render(); });
+  $$('[data-kg]').forEach((inp) => inp.onchange = () => {
+    const [i, j] = inp.dataset.kg.split('-').map(Number);
+    session.items[i].sets[j].kg = num(inp.value);
+  });
+  $$('[data-reps]').forEach((inp) => inp.onchange = () => {
+    const [i, j] = inp.dataset.reps.split('-').map(Number);
+    session.items[i].sets[j].reps = num(inp.value);
+  });
+  $$('[data-done]').forEach((b) => b.onclick = () => {
+    const [i, j] = b.dataset.done.split('-').map(Number);
+    const set = session.items[i].sets[j];
+    set.done = !set.done;
+    const e = findExercise(session.items[i].exId);
+    render();
+    if (set.done) startRest(e.rest);
+  });
+  $$('[data-swap]').forEach((b) => b.onclick = () => swapExercise(parseInt(b.dataset.swap, 10)));
+  const fin = $('#finishSession'); if (fin) fin.onclick = finishSession;
+  const can = $('#cancelSession'); if (can) can.onclick = () => {
+    if (confirm('¿Cancelar la sesión sin guardar?')) { stopRest(); session = null; view = 'plan'; render(); }
+  };
+  if (restTimer) drawTimer();
+}
+function swapExercise(idx) {
+  const current = findExercise(session.items[idx].exId);
+  const pool = [];
+  Object.values(EXERCISES).forEach((list) => list.forEach((e) => {
+    if (e.type === current.type && e.id !== current.id && !pool.find((x) => x.id === e.id)) pool.push(e);
+  }));
+  openModal('<h2>Cambiar «' + esc(current.name) + '»</h2><p class="muted">Alternativas del mismo tipo. Si duele, no lo fuerces.</p>'
+    + pool.map((e) => '<div class="exercise" data-swapto="' + e.id + '">' + mannequin(e)
+      + '<div class="info"><div class="name">' + esc(e.name) + '</div><div class="muted small">' + e.sets + ' × ' + esc(e.reps) + '</div></div></div>').join('')
+    + '<button class="btn btn-block" id="swapClose" type="button">Cancelar</button>');
+  $$('[data-swapto]').forEach((el) => el.onclick = () => {
+    const e = findExercise(el.dataset.swapto);
+    const w = startWeight(e);
+    session.items[idx] = { exId: e.id, sets: Array.from({ length: e.sets }, () => ({ kg: w ? w.lo : '', reps: '', done: false })) };
+    closeModal(); render(); toast('Ejercicio cambiado');
+  });
+  $('#swapClose').onclick = closeModal;
+}
+function finishSession() {
+  const doneSets = [];
+  session.items.forEach((item) => {
+    const done = item.sets.filter((s) => s.done);
+    done.forEach((s) => doneSets.push({ ex: item.exId, kg: s.kg, reps: s.reps }));
+    if (done.length) {
+      const best = done.reduce((a, s) => ((s.reps || 0) > (a.reps || 0) ? s : a), done[0]);
+      S.lastWeights[item.exId] = { kg: best.kg, reps: best.reps, date: todayISO() };
+    }
+  });
+  if (!doneSets.length && !confirm('No has marcado ninguna serie. ¿Salir sin guardar?')) return;
+  if (doneSets.length) S.sessions.push({ date: todayISO(), title: session.title, sets: doneSets });
+  save(); stopRest(); session = null; view = 'progreso'; render();
+  toast(doneSets.length ? '💪 Sesión guardada. ¡Buen trabajo!' : 'Sesión cerrada');
+}
+function startRest(seconds) {
+  stopRest();
+  restTimer = { remaining: seconds, total: seconds, paused: false, interval: null };
+  restTimer.interval = setInterval(() => {
+    if (!restTimer || restTimer.paused) return;
+    restTimer.remaining -= 1;
+    if (restTimer.remaining <= 0) { restDone(); return; }
+    drawTimer();
+  }, 1000);
+  drawTimer();
+}
+function drawTimer() {
+  const slot = $('#timerSlot'); if (!slot || !restTimer) return;
+  const m = Math.floor(restTimer.remaining / 60), s = restTimer.remaining % 60;
+  slot.innerHTML = '<div class="timer"><div>DESCANSANDO…</div><div class="t">' + m + ':' + String(s).padStart(2, '0') + '</div>'
+    + '<div class="row"><button class="btn" id="tPause" type="button">' + (restTimer.paused ? '▶ Seguir' : '⏸ Pausar') + '</button>'
+    + '<button class="btn" id="tPlus" type="button">+30 s</button>'
+    + '<button class="btn" id="tSkip" type="button">Saltar descanso</button></div></div>';
+  $('#tPause').onclick = () => { restTimer.paused = !restTimer.paused; drawTimer(); };
+  $('#tPlus').onclick = () => { restTimer.remaining += 30; drawTimer(); };
+  $('#tSkip').onclick = () => { stopRest(); const sl = $('#timerSlot'); if (sl) sl.innerHTML = ''; };
+}
+function stopRest() { if (restTimer) { clearInterval(restTimer.interval); restTimer = null; } }
+function restDone() {
+  stopRest();
+  const slot = $('#timerSlot');
+  if (slot) slot.innerHTML = '<div class="timer"><div class="t">¡A por la siguiente serie! 💪</div></div>';
+  try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.35, 0.7].forEach((t) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.25, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.3);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.32);
+    });
+  } catch (e) {}
+  toast('Descanso terminado');
+}
+
+/* ---------------- Dieta práctica ---------------- */
+const MENU = [
+  { dia:'Lunes', desayuno:'Yogur griego con avena y fruta', comida:'Pollo a la plancha, arroz integral y ensalada', cena:'Tortilla de 2 huevos con verduras', compra:['yogur griego','avena','fruta','pollo','arroz integral','ensalada','huevos','verduras'] },
+  { dia:'Martes', desayuno:'Huevos revueltos y pan integral', comida:'Lentejas con verduras y huevo cocido', cena:'Pescado blanco al horno con patata', compra:['huevos','pan integral','lentejas','verduras','pescado blanco','patatas'] },
+  { dia:'Miércoles', desayuno:'Batido de leche, plátano y avena', comida:'Ternera magra con quinoa y brócoli', cena:'Ensalada de atún, garbanzos y tomate', compra:['leche','plátanos','avena','ternera magra','quinoa','brócoli','atún','garbanzos','tomates'] },
+  { dia:'Jueves', desayuno:'Tostada integral con queso fresco y tomate', comida:'Salmón con arroz y judías verdes', cena:'Sopa de verduras con pollo desmigado', compra:['pan integral','queso fresco','tomates','salmón','arroz','judías verdes','verduras','pollo'] },
+  { dia:'Viernes', desayuno:'Yogur griego con nueces y fruta', comida:'Pasta integral con atún y verduras', cena:'Revuelto de champiñones y gambas', compra:['yogur griego','nueces','fruta','pasta integral','atún','verduras','champiñones','gambas'] },
+  { dia:'Sábado', desayuno:'Huevos cocidos, pan integral y fruta', comida:'Pollo al horno con patata y ensalada', cena:'Sardinas a la plancha con ensalada', compra:['huevos','pan integral','fruta','pollo','patatas','ensalada','sardinas'] },
+  { dia:'Domingo', desayuno:'Avena cocida con leche y canela', comida:'Garbanzos con espinacas y huevo', cena:'Pechuga de pavo con verduras salteadas', compra:['avena','leche','garbanzos','espinacas','huevos','pavo','verduras'] }
+];
+const SWAP_OPTIONS = ['Pollo a la plancha con verduras','Tortilla de verduras','Ensalada de legumbres','Pescado al horno con patata','Yogur griego con fruta y nueces','Sopa de verduras con huevo'];
+function allergyHit(text) {
+  const allergies = (S.diet.allergies || '').toLowerCase().split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+  return allergies.some((a) => text.toLowerCase().includes(a));
+}
+function dietView() {
+  const cp = caloriesProtein();
+  const nut = S.nutrition[todayISO()] || { protein: 0, water: 0 };
+  let h = '<div class="card"><h2>Hoy: proteína y agua</h2>'
+    + '<p>Proteína: <strong>' + nut.protein + ' / ' + (cp ? cp.protein : '—') + ' g</strong></p>'
+    + '<div class="progressbar"><i style="width:' + (cp ? Math.min(100, nut.protein / cp.protein * 100) : 0) + '%"></i></div>'
+    + '<div class="row" style="margin-top:10px"><button class="btn" data-protein="10" type="button">+10 g</button>'
+    + '<button class="btn" data-protein="20" type="button">+20 g</button><button class="btn" data-protein="30" type="button">+30 g</button></div>'
+    + '<p style="margin-top:14px">Agua: <strong>' + nut.water + ' vasos</strong> (objetivo orientativo 6–8)</p>'
+    + '<div class="row"><button class="btn" data-water="1" type="button">+1 vaso 💧</button>'
+    + '<button class="btn" data-water="-1" type="button">−1</button></div>'
+    + '<p class="muted small">Sin contar cada caloría: proteína en cada comida, verdura a diario y agua a mano.</p></div>';
+  h += '<div class="card"><h2>Tus gustos y alergias</h2>'
+    + '<label>Me gusta / prefiero</label><input id="dietLikes" value="' + esc(S.diet.likes) + '" placeholder="Ej.: pollo, pescado, comida casera">'
+    + '<label>Alergias o alimentos a evitar (separados por comas)</label><input id="dietAllergies" value="' + esc(S.diet.allergies) + '" placeholder="Ej.: huevo, sardinas, frutos secos">'
+    + '<button class="btn btn-primary btn-block" id="dietSave" type="button" style="margin-top:12px">Guardar gustos</button>'
+    + '<p class="muted small">Las comidas del menú que contengan algo a evitar se marcarán para que las cambies. Revisa siempre las etiquetas si tienes alergia.</p></div>';
+  h += '<div class="card"><h2>Menú semanal de ejemplo</h2>';
+  MENU.forEach((d, i) => {
+    h += '<details' + (i === ((new Date().getDay() + 6) % 7) ? ' open' : '') + '><summary>' + d.dia + '</summary>';
+    [['desayuno','Desayuno'],['comida','Comida'],['cena','Cena']].forEach(([key, label]) => {
+      const swapKey = i + '-' + key;
+      const text = S.diet.swaps[swapKey] || d[key];
+      const hit = allergyHit(text);
+      h += '<p><strong>' + label + ':</strong> ' + esc(text)
+        + (hit ? ' <span class="chip" style="background:var(--warn-soft);color:var(--warn)">⚠ contiene algo a evitar</span>' : '')
+        + ' <button class="btn btn-ghost" data-swapmeal="' + swapKey + '" type="button" style="min-height:36px;padding:4px 10px">Cambiar</button></p>';
+    });
+    h += '</details>';
+  });
+  h += '</div>';
+  const items = Array.from(new Set(MENU.flatMap((d) => d.compra))).sort();
+  h += '<div class="card"><h2>🛒 Lista de la compra semanal</h2>'
+    + items.map((it) => '<div class="checkrow"><input type="checkbox" data-shop="' + esc(it) + '" ' + (S.shopping[it] ? 'checked' : '') + '>'
+      + '<label style="' + (S.shopping[it] ? 'text-decoration:line-through;color:var(--muted)' : '') + '">' + esc(it) + '</label></div>').join('')
+    + '<button class="btn btn-block" id="shopReset" type="button" style="margin-top:10px">Desmarcar todo</button></div>';
+  return h;
+}
+function bindDiet() {
+  $$('[data-protein]').forEach((b) => b.onclick = () => {
+    const t = todayISO(); const n = S.nutrition[t] || { protein: 0, water: 0 };
+    n.protein = Math.max(0, n.protein + parseInt(b.dataset.protein, 10));
+    S.nutrition[t] = n; save(); render();
+  });
+  $$('[data-water]').forEach((b) => b.onclick = () => {
+    const t = todayISO(); const n = S.nutrition[t] || { protein: 0, water: 0 };
+    n.water = Math.max(0, n.water + parseInt(b.dataset.water, 10));
+    S.nutrition[t] = n; save(); render();
+  });
+  const ds = $('#dietSave'); if (ds) ds.onclick = () => {
+    S.diet.likes = $('#dietLikes').value; S.diet.allergies = $('#dietAllergies').value;
+    save(); render(); toast('Gustos guardados');
+  };
+  $$('[data-swapmeal]').forEach((b) => b.onclick = () => {
+    const key = b.dataset.swapmeal;
+    const opts = SWAP_OPTIONS.filter((o) => !allergyHit(o));
+    openModal('<h2>Cambiar esta comida</h2>'
+      + opts.map((o) => '<button class="btn btn-block" data-meal="' + esc(o) + '" type="button" style="margin:6px 0">' + esc(o) + '</button>').join('')
+      + '<button class="btn btn-block btn-ghost" id="mealReset" type="button">Volver al menú original</button>');
+    $$('[data-meal]').forEach((m) => m.onclick = () => { S.diet.swaps[key] = m.dataset.meal; save(); closeModal(); render(); });
+    $('#mealReset').onclick = () => { delete S.diet.swaps[key]; save(); closeModal(); render(); };
+  });
+  $$('[data-shop]').forEach((c) => c.onchange = () => { S.shopping[c.dataset.shop] = c.checked; save(); render(); });
+  const sr = $('#shopReset'); if (sr) sr.onclick = () => { S.shopping = {}; save(); render(); };
+}
+
+/* ---------------- Progreso ---------------- */
+function chartSVG(points, color) {
+  if (points.length < 2) return '<p class="muted">Registra al menos dos días para ver la gráfica.</p>';
+  const vals = points.map((p) => p.v);
+  const min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+  const range = (max - min) || 1;
+  const coords = points.map((p, i) => [
+    10 + i * (280 / (points.length - 1)),
+    120 - ((p.v - min) / range) * 100
+  ]);
+  return '<svg class="chart" viewBox="0 0 300 140" role="img" aria-label="Gráfica de evolución">'
+    + '<polyline fill="none" stroke="' + color + '" stroke-width="3" points="'
+    + coords.map((c) => c[0].toFixed(1) + ',' + c[1].toFixed(1)).join(' ') + '"/>'
+    + coords.map((c) => '<circle cx="' + c[0].toFixed(1) + '" cy="' + c[1].toFixed(1) + '" r="4" fill="' + color + '"/>').join('')
+    + '<text x="10" y="138" font-size="11" fill="currentColor">' + esc(points[0].label) + '</text>'
+    + '<text x="290" y="138" font-size="11" text-anchor="end" fill="currentColor">' + esc(points[points.length - 1].label) + '</text></svg>';
+}
+function progresoView() {
+  const wPts = S.weights.slice(-30).map((w) => ({ v: w.kg, label: fmtDate(w.date) }));
+  const actDates = Object.keys(S.activity).sort().slice(-14);
+  const sPts = actDates.map((d) => ({ v: S.activity[d].steps || 0, label: fmtDate(d) }));
+  const lw = latestWeight(); const first = S.weights[0];
+  let h = '<h1>Tu progreso</h1>';
+  h += '<div class="card"><h2>Peso</h2>'
+    + (lw ? '<p style="font-size:1.3rem"><strong>' + lw.kg + ' kg</strong> <span class="muted small">' + fmtDate(lw.date) + '</span></p>'
+      + (first && first !== lw ? '<p class="muted">Desde el inicio (' + first.kg + ' kg): <strong>' + (lw.kg - first.kg > 0 ? '+' : '') + round1(lw.kg - first.kg) + ' kg</strong></p>' : '')
+      + (lw.fatPct ? '<p class="muted small">Grasa ' + lw.fatPct + '%' + (lw.muscleKg ? ' · músculo ' + lw.muscleKg + ' kg' : '') + (lw.waterPct ? ' · agua ' + lw.waterPct + '%' : '') + ' (aproximado)</p>' : '')
+      : '<p class="muted">Aún no hay pesos registrados.</p>')
+    + chartSVG(wPts, 'var(--accent)')
+    + '<button class="btn btn-primary btn-block" id="addWeight2" type="button" style="margin-top:10px">+ Registrar peso / composición</button></div>';
+  h += '<div class="card"><h2>Pasos y kilómetros</h2>' + chartSVG(sPts, '#2b7bbb')
+    + (actDates.length ? '<table><tr><th>Día</th><th>Pasos</th><th>Km</th></tr>'
+      + actDates.slice().reverse().slice(0, 7).map((d) => '<tr><td>' + fmtDate(d) + '</td><td>'
+        + (S.activity[d].steps || 0).toLocaleString('es-ES') + '</td><td>' + round1(S.activity[d].km || 0) + '</td></tr>').join('')
+      + '</table>' : '<p class="muted">Apunta tus pasos desde Hoy con el botón + Pasos.</p>')
+    + '</div>';
+  h += '<div class="card"><h2>Entrenamientos guardados</h2>'
+    + (S.sessions.length ? S.sessions.slice().reverse().slice(0, 10).map((s) =>
+        '<p><strong>' + fmtDate(s.date) + '</strong> · ' + esc(s.title) + ' · ' + s.sets.length + ' series</p>').join('')
+      : '<p class="muted">Cuando termines una sesión guiada aparecerá aquí.</p>')
+    + '</div>';
+  h += '<div class="card"><h2>🎯 Mis metas</h2>'
+    + S.goals.map((g, i) => '<div class="checkrow"><input type="checkbox" data-goal="' + i + '" ' + (g.done ? 'checked' : '') + '>'
+      + '<label style="' + (g.done ? 'text-decoration:line-through;color:var(--muted)' : '') + '">' + esc(g.text) + '</label>'
+      + '<button class="btn btn-ghost" data-goaldel="' + i + '" type="button" aria-label="Borrar meta">🗑</button></div>').join('')
+    + '<div class="row" style="margin-top:10px"><input id="goalText" placeholder="Ej.: caminar 8.000 pasos al día">'
+    + '<button class="btn btn-primary" id="goalAdd" type="button" style="flex:0 0 auto">Añadir</button></div></div>';
+  return h;
+}
+function bindProgreso() {
+  const aw = $('#addWeight2'); if (aw) aw.onclick = quickWeight;
+  $$('[data-goal]').forEach((c) => c.onchange = () => { S.goals[+c.dataset.goal].done = c.checked; save(); render(); });
+  $$('[data-goaldel]').forEach((b) => b.onclick = () => { S.goals.splice(+b.dataset.goaldel, 1); save(); render(); });
+  const ga = $('#goalAdd'); if (ga) ga.onclick = () => {
+    const t = $('#goalText').value.trim(); if (!t) return;
+    S.goals.push({ text: t, done: false }); save(); render();
+  };
+}
+
+/* ---------------- Salud: tensión, medicación, revisiones, dispositivos ---------------- */
+function bpClass(sys, dia) {
+  if (sys >= 180 || dia >= 110) return { label: 'Muy alta: busca atención médica hoy', cls: 'warn' };
+  if (sys >= 140 || dia >= 90) return { label: 'Alta', cls: 'amber' };
+  if (sys >= 130 || dia >= 85) return { label: 'Algo alta', cls: 'amber' };
+  if (sys < 90 || dia < 60) return { label: 'Baja', cls: 'amber' };
+  return { label: 'En rango habitual', cls: '' };
+}
+function bpAvg7() {
+  const from = addDays(todayISO(), -6);
+  const rows = S.bp.filter((r) => r.date >= from);
+  if (!rows.length) return null;
+  return {
+    sys: Math.round(rows.reduce((a, r) => a + r.sys, 0) / rows.length),
+    dia: Math.round(rows.reduce((a, r) => a + r.dia, 0) / rows.length),
+    n: rows.length
+  };
+}
+function checkupsForAge() {
+  const p = S.profile; const age = p ? p.age : 40; const female = p && p.sex === 'mujer';
+  const list = [
+    ['Tensión arterial', 'Control periódico en casa o farmacia; si sale alta varias veces, coméntalo con tu médico.'],
+    ['Analítica general', 'Glucosa, colesterol y función renal/hepática según criterio médico, normalmente cada 1–3 años en adultos.'],
+    ['Revisión dental y vista', 'Dentista cada 6–12 meses; vista según edad y síntomas.'],
+    ['Vacunas', 'Revisa tu calendario vacunal con tu centro de salud (gripe anual si te corresponde, tétanos, etc.).']
+  ];
+  if (age >= 45) list.push(['Diabetes (glucosa/HbA1c)', 'A partir de los 45, o antes con sobrepeso o antecedentes, suele recomendarse cribado.']);
+  if (age >= 50) list.push(['Cáncer de colon', 'En España suele ofrecerse cribado (sangre oculta en heces) entre los 50 y 69 años. Pregunta en tu centro de salud.']);
+  if (age >= 40 && !female) list.push(['Próstata', 'A partir de los 50 (antes con antecedentes familiares) coméntalo con tu médico; la decisión del PSA es individual.']);
+  if (female) {
+    list.push(['Citología / VPH', 'Cribado de cuello de útero según el programa de tu comunidad autónoma.']);
+    if (age >= 50) list.push(['Mamografía', 'En España suele ofrecerse entre los 50 y 69 años cada 2 años.']);
+    if (age >= 45) list.push(['Salud ósea', 'Con la menopausia conviene hablar de calcio, vitamina D y, si procede, densitometría.']);
+  }
+  if (age >= 65) list.push(['Revisión integral 65+', 'Audición, equilibrio, memoria, medicación y riesgo de caídas con tu médico de familia.']);
+  return list;
+}
+function saludView() {
+  const avg = bpAvg7();
+  let h = '<h1>Salud</h1>';
+  /* Tensión arterial */
+  h += '<div class="card"><h2>🩺 Tensión arterial</h2>'
+    + '<p class="muted small">Con tu Beurer BM 28: siéntate, reposa 5 minutos, mídete y apunta las cifras. Puedes adjuntar una foto de la pantalla para mirarla mientras escribes; en esta versión la foto <strong>no se lee automáticamente</strong> ni se guarda.</p>'
+    + '<label>Foto de la pantalla (opcional)</label><input type="file" id="bpPhoto" accept="image/*" capture="environment">'
+    + '<div id="bpPhotoSlot"></div>'
+    + '<div class="row"><div><label>Sistólica (la alta)</label><input id="bpSys" type="number" min="60" max="260" inputmode="numeric"></div>'
+    + '<div><label>Diastólica (la baja)</label><input id="bpDia" type="number" min="30" max="160" inputmode="numeric"></div>'
+    + '<div><label>Pulso</label><input id="bpPulse" type="number" min="30" max="220" inputmode="numeric"></div></div>'
+    + '<button class="btn btn-primary btn-block btn-big" id="bpSave" type="button" style="margin-top:12px">Confirmar y guardar medición</button>';
+  if (avg) h += '<p style="margin-top:12px">Media de los últimos 7 días: <strong>' + avg.sys + '/' + avg.dia + ' mmHg</strong> (' + avg.n + ' mediciones). '
+    + '<span class="muted small">En casa, una media de 135/85 o más se considera alta de forma orientativa.</span></p>';
+  if (S.bp.length) {
+    h += '<table><tr><th>Fecha</th><th>Cifras</th><th>Pulso</th><th></th></tr>'
+      + S.bp.slice().reverse().slice(0, 10).map((r) => {
+        const idx = S.bp.indexOf(r);
+        return '<tr><td>' + fmtDate(r.date) + '</td><td><strong>' + r.sys + '/' + r.dia + '</strong><br><span class="muted small">'
+          + bpClass(r.sys, r.dia).label + '</span></td><td>' + (r.pulse || '—') + '</td>'
+          + '<td><button class="btn btn-ghost" data-bpdel="' + idx + '" type="button" aria-label="Borrar medición">🗑</button></td></tr>';
+      }).join('') + '</table>';
+  } else h += '<p class="muted">Aún no hay mediciones guardadas.</p>';
+  h += '</div>';
+  /* Medicación */
+  h += '<div class="card"><h2>💊 Medicación recetada diaria</h2>'
+    + '<p class="muted small">La app solo te recuerda lo recetado: nunca cambies la dosis ni suspendas un medicamento por tu cuenta. Ante un olvido o una duda, mira el prospecto o pregunta a tu médico o farmacéutico.</p>';
+  if (!S.meds.length) h += '<p class="muted">No has añadido ningún medicamento.</p>';
+  S.meds.forEach((m) => {
+    const adh = medAdherence(m);
+    h += '<div class="checkrow" style="align-items:flex-start"><div style="flex:1">'
+      + '<strong>' + esc(m.name) + '</strong> ' + esc(m.dose || '')
+      + '<div class="muted small">Horas: ' + (m.times || []).join(', ') + (m.withFood ? ' · con comida' : '')
+      + (m.stock != null ? ' · quedan ' + m.stock + ' pastillas' : '')
+      + (adh != null ? ' · cumplimiento 30 días: ' + adh + '%' : '') + '</div>'
+      + (m.notes ? '<div class="muted small">' + esc(m.notes) + '</div>' : '')
+      + '</div><button class="btn btn-ghost" data-meddel="' + m.id + '" type="button" aria-label="Borrar medicamento">🗑</button></div>';
+  });
+  h += '<details><summary>➕ Añadir medicamento</summary>'
+    + '<label>Nombre</label><input id="medName" placeholder="Ej.: Enalapril">'
+    + '<label>Dosis</label><input id="medDose" placeholder="Ej.: 10 mg, 1 comprimido">'
+    + '<label>Horas de toma (separadas por comas)</label><input id="medTimes" placeholder="Ej.: 08:00, 21:00">'
+    + '<div class="row"><div><label>Pastillas que quedan (opcional)</label><input id="medStock" type="number" min="0"></div>'
+    + '<div><label>Fecha de fin (si la hay)</label><input id="medEnd" type="date"></div></div>'
+    + '<div class="checkrow"><input type="checkbox" id="medFood"><label for="medFood">Tomar con comida</label></div>'
+    + '<label>Notas del médico (opcional)</label><input id="medNotes">'
+    + '<button class="btn btn-primary btn-block" id="medAdd" type="button" style="margin-top:10px">Guardar medicamento</button></details></div>';
+  /* Recordatorios */
+  h += '<div class="card"><h2>🔔 Recordatorios en la app</h2>'
+    + '<p class="muted small">En esta versión web los avisos se ven al abrir la app. Las notificaciones con la app cerrada llegarán con la versión Android nativa.</p>'
+    + [['workout','Día de entrenamiento'],['weigh','Pesarse'],['bp','Medirse la tensión'],['meds','Medicación'],['cycle','Calendario menstrual (si está activo)']]
+      .map(([k, l]) => '<div class="checkrow"><input type="checkbox" data-rem="' + k + '" ' + (S.reminders[k] ? 'checked' : '') + '><label>' + l + '</label></div>').join('')
+    + '</div>';
+  /* Revisiones por edad */
+  h += '<div class="card"><h2>📋 Revisiones orientativas según tu edad</h2>'
+    + checkupsForAge().map(([t, d]) => '<p><strong>' + esc(t) + '.</strong> <span class="muted">' + esc(d) + '</span></p>').join('')
+    + '<p class="muted small">Orientación general para España; tu médico decide qué te corresponde según tu historia.</p></div>';
+  /* Dispositivos */
+  h += devicesCard();
+  /* Ciclo opt-in */
+  if (S.profile && S.profile.sex === 'mujer') {
+    h += '<div class="card"><h2>🌹 Calendario menstrual</h2>'
+      + (S.cycle.enabled
+        ? '<p>Está activado. Lo tienes en la pestaña <strong>Ciclo</strong>.</p>'
+          + '<button class="btn btn-block" id="cycleOff" type="button">Ocultar calendario</button>'
+        : '<p class="muted">Solo aparece si tú lo activas. Tus datos se quedan en tu móvil.</p>'
+          + '<button class="btn btn-primary btn-block btn-big" id="cycleOn" type="button">Activar calendario menstrual</button>')
+      + '</div>';
+  }
+  h += dataCard();
+  return h;
+}
+function devicesCard() {
+  const dev = (icon, name, via, data, status) =>
+    '<div class="checkrow" style="align-items:flex-start"><div style="flex:1"><strong>' + icon + ' ' + esc(name) + '</strong>'
+    + '<div class="muted small">Conexión: ' + esc(via) + '<br>Aporta: ' + esc(data) + '</div></div>'
+    + '<span class="chip">' + esc(status) + '</span></div>';
+  return '<div class="card"><h2>⌚ Dispositivos</h2>'
+    + '<p class="muted small">Esta versión instalable aún no se conecta directamente por Bluetooth: apunta los datos a mano y la conexión automática llegará con la versión Android nativa. Modelos previstos:</p>'
+    + dev('⌚', 'Samsung Galaxy Watch / Galaxy Fit3', 'Samsung Health → Health Connect', 'pasos, km, sueño, pulso y entrenamientos', 'Pendiente')
+    + dev('❤️', 'Polar H10 (banda de pecho)', 'Bluetooth estándar', 'frecuencia cardíaca precisa entrenando', 'Pendiente')
+    + dev('🩺', 'Beurer BM 54', 'Bluetooth estándar de presión arterial', 'tensión y pulso automáticos', 'Pendiente')
+    + dev('🩺', 'Beurer BM 28 (el tuyo)', 'Sin Bluetooth: foto de la pantalla + confirmar cifras', 'tensión y pulso', 'Manual')
+    + dev('⚖️', 'Medisana BS 444 Connect (recomendada)', 'Bluetooth directo', 'peso y composición corporal', 'Pendiente')
+    + dev('⚖️', 'Alternativas: Xiaomi Mi Body Composition Scale 2 · Beurer BF 700', 'Bluetooth directo', 'peso y composición corporal', 'Pendiente')
+    + '<p class="muted small">⚠ La Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.</p></div>';
+}
+function medAdherence(m) {
+  const from = addDays(todayISO(), -29);
+  let expected = 0, done = 0;
+  for (let i = 0; i < 30; i++) {
+    const d = addDays(from, i);
+    if (m.start && d < m.start) continue;
+    if (m.end && d > m.end) continue;
+    (m.times || []).forEach((t) => {
+      if (d === todayISO() && t > new Date().toTimeString().slice(0, 5)) return;
+      expected += 1;
+      if (S.medLogs[m.id + '|' + d + '|' + t]) done += 1;
+    });
+  }
+  return expected ? Math.round(done / expected * 100) : null;
+}
+function toggleMed(medId, time, checked) {
+  const key = medId + '|' + todayISO() + '|' + time;
+  const med = S.meds.find((m) => m.id === medId);
+  if (checked && !S.medLogs[key]) {
+    S.medLogs[key] = true;
+    if (med && med.stock != null) med.stock = Math.max(0, med.stock - 1);
+  } else if (!checked && S.medLogs[key]) {
+    delete S.medLogs[key];
+    if (med && med.stock != null) med.stock += 1;
+  }
+  save(); render();
+  if (checked) toast('Toma registrada ✅');
+}
+function bindSalud() {
+  const photo = $('#bpPhoto');
+  if (photo) photo.onchange = () => {
+    const file = photo.files[0]; if (!file) return;
+    if (bpPhotoURL) URL.revokeObjectURL(bpPhotoURL);
+    bpPhotoURL = URL.createObjectURL(file);
+    $('#bpPhotoSlot').innerHTML = '<img class="photo-preview" src="' + bpPhotoURL + '" alt="Foto de la pantalla del tensiómetro">'
+      + '<p class="muted small">Mira la foto y escribe las cifras abajo. La foto no se guarda.</p>';
+  };
+  const bs = $('#bpSave'); if (bs) bs.onclick = () => {
+    const sys = num($('#bpSys').value), dia = num($('#bpDia').value), pulse = num($('#bpPulse').value);
+    if (sys == null || dia == null) return toast('Escribe sistólica y diastólica');
+    if (sys <= dia) return toast('Revisa las cifras: la sistólica debe ser mayor');
+    const entry = { date: todayISO(), sys: Math.round(sys), dia: Math.round(dia) };
+    if (pulse != null) entry.pulse = Math.round(pulse);
+    S.bp.push(entry); save(); render();
+    const cls = bpClass(entry.sys, entry.dia);
+    toast(entry.sys + '/' + entry.dia + ' guardado · ' + cls.label);
+  };
+  $$('[data-bpdel]').forEach((b) => b.onclick = () => { S.bp.splice(+b.dataset.bpdel, 1); save(); render(); });
+  const ma = $('#medAdd'); if (ma) ma.onclick = () => {
+    const name = $('#medName').value.trim(); if (!name) return toast('Escribe el nombre del medicamento');
+    const times = $('#medTimes').value.split(',').map((t) => t.trim()).filter((t) => /^\d{1,2}:\d{2}$/.test(t))
+      .map((t) => t.padStart(5, '0'));
+    if (!times.length) return toast('Escribe al menos una hora, ej.: 08:00');
+    S.meds.push({
+      id: 'm' + Date.now(), name, dose: $('#medDose').value.trim(), times,
+      withFood: $('#medFood').checked, stock: num($('#medStock').value),
+      start: todayISO(), end: $('#medEnd').value || null, notes: $('#medNotes').value.trim()
+    });
+    save(); render(); toast('Medicamento guardado');
+  };
+  $$('[data-meddel]').forEach((b) => b.onclick = () => {
+    if (confirm('¿Borrar este medicamento y su historial de tomas?')) {
+      S.meds = S.meds.filter((m) => m.id !== b.dataset.meddel); save(); render();
+    }
+  });
+  $$('[data-rem]').forEach((c) => c.onchange = () => { S.reminders[c.dataset.rem] = c.checked; save(); });
+  const on = $('#cycleOn'); if (on) on.onclick = () => { S.cycle.enabled = true; save(); view = 'ciclo'; render(); };
+  const off = $('#cycleOff'); if (off) off.onclick = () => { S.cycle.enabled = false; save(); render(); toast('Calendario oculto'); };
+  bindDataCard();
+}
+
+/* ---------------- Calendario menstrual (solo si ella lo activa) ---------------- */
+function cycleInfo() {
+  const periods = S.cycle.periods.slice().sort();
+  if (!periods.length) return null;
+  let len = S.cycle.cycleLen || 28;
+  if (periods.length >= 2) {
+    const gaps = [];
+    for (let i = 1; i < periods.length; i++) gaps.push(diffDays(periods[i - 1], periods[i]));
+    const valid = gaps.filter((g) => g >= 15 && g <= 60);
+    if (valid.length) len = Math.round(valid.reduce((a, b) => a + b, 0) / valid.length);
+  }
+  const last = periods[periods.length - 1];
+  let next = addDays(last, len);
+  while (diffDays(next, todayISO()) > len) next = addDays(next, len);
+  const ovulation = addDays(next, -14);
+  return {
+    periods, len, last, next, ovulation,
+    fertileFrom: addDays(ovulation, -5), fertileTo: addDays(ovulation, 1),
+    maxFrom: addDays(ovulation, -1), maxTo: ovulation,
+    delay: diffDays(next, todayISO())
+  };
+}
+function cycleDayKind(iso) {
+  const info = cycleInfo(); if (!info) return '';
+  const pLen = S.cycle.periodLen || 5;
+  for (const start of info.periods) {
+    if (iso >= start && iso < addDays(start, pLen)) return 'period';
+  }
+  if (iso >= info.next && iso < addDays(info.next, pLen)) return 'predicted';
+  if (iso >= info.maxFrom && iso <= info.maxTo) return 'max';
+  if (iso >= info.fertileFrom && iso <= info.fertileTo) return 'fertile';
+  return 'lower';
+}
+function cycleTodayAlert() {
+  if (!S.profile || S.profile.sex !== 'mujer' || !S.cycle.enabled || !S.reminders.cycle) return null;
+  const info = cycleInfo(); if (!info) return null;
+  const t = todayISO();
+  if (info.delay >= 1) return { cls: 'amber', title: '🌹 Posible retraso de ' + info.delay + ' día(s)',
+    text: 'Tu regla se esperaba el ' + fmtDate(info.next) + '. Un retraso puede tener muchas causas (estrés, cambios de ciclo, embarazo…). Si hay posibilidad de embarazo, hazte un test y, si el retraso sigue, consulta con tu médico.' };
+  const kind = cycleDayKind(t);
+  if (kind === 'max') return { cls: 'warn', title: '⚠ Hoy: máxima probabilidad estimada de embarazo',
+    text: 'Según tu ciclo registrado, hoy estás en los días de mayor probabilidad. Es una estimación: no es un método anticonceptivo.' };
+  if (kind === 'fertile') return { cls: 'amber', title: '🌼 Hoy: día fértil estimado',
+    text: 'Ventana fértil estimada del ' + fmtDate(info.fertileFrom) + ' al ' + fmtDate(info.fertileTo) + '. Estimación según tu ciclo, no un método anticonceptivo.' };
+  if (kind === 'period') return { cls: '', title: '🌹 Estás con la regla', text: 'Cuídate: descanso, calor local si te alivia y ejercicio suave si te apetece.' };
+  return null;
+}
+function cycleAgeNote() {
+  const age = S.profile ? S.profile.age : 30;
+  if (age < 18) return 'En la adolescencia el ciclo puede ser irregular los primeros años; las estimaciones son menos fiables. Ante dudas, habla con un profesional sanitario.';
+  if (age >= 55) return 'A tu edad lo habitual es estar en menopausia (12 meses sin regla). Si vuelve a haber sangrado, consúltalo con tu médico. Puedes ocultar o borrar este calendario cuando quieras.';
+  if (age >= 45) return 'En la perimenopausia el ciclo se vuelve irregular y las estimaciones de fertilidad son poco fiables. Sigue habiendo posibilidad de embarazo hasta la menopausia confirmada.';
+  if (age >= 40) return 'A partir de los 40 el ciclo puede empezar a variar; toma las estimaciones con más cautela.';
+  return 'Las estimaciones se calculan con tus reglas registradas; cuanto más regulares sean, más se acercan, pero nunca son seguras al 100%.';
+}
+function cicloView() {
+  const info = cycleInfo();
+  const now = new Date(); const year = now.getFullYear(), month = now.getMonth();
+  const firstDow = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  let cal = '<div class="cal">' + ['L','M','X','J','V','S','D'].map((d) => '<div class="dow">' + d + '</div>').join('');
+  for (let i = 0; i < firstDow; i++) cal += '<div></div>';
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = year + '-' + String(month + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+    cal += '<div class="day ' + cycleDayKind(iso) + (iso === todayISO() ? ' today' : '') + '">' + d + '</div>';
+  }
+  cal += '</div>';
+  let h = '<h1>🌹 Tu ciclo</h1>';
+  const alert = cycleTodayAlert();
+  if (alert) h += '<div class="card ' + alert.cls + '"><strong>' + alert.title + '</strong><p>' + alert.text + '</p></div>';
+  h += '<div class="card"><h2>' + now.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }) + '</h2>' + cal
+    + '<div class="legend"><span class="lg-period">Regla</span><span class="lg-predicted">Regla prevista</span>'
+    + '<span class="lg-fertile">Días fértiles</span><span class="lg-max">Máxima probabilidad</span>'
+    + '<span class="lg-lower">Menor probabilidad (nunca cero)</span></div></div>';
+  if (info) {
+    h += '<div class="card"><h2>Estimaciones</h2>'
+      + '<p>Última regla: <strong>' + fmtDate(info.last) + '</strong> · ciclo medio: <strong>' + info.len + ' días</strong></p>'
+      + '<p>Próxima regla prevista: <strong>' + fmtDate(info.next) + '</strong>'
+      + (info.delay >= 1 ? ' <span class="chip" style="background:var(--amber-soft);color:var(--amber)">retraso de ' + info.delay + ' día(s)</span>' : '') + '</p>'
+      + '<p>Días fértiles estimados: <strong>' + fmtDate(info.fertileFrom) + ' – ' + fmtDate(info.fertileTo) + '</strong></p>'
+      + '<p>⚠ Máxima probabilidad estimada: <strong>' + fmtDate(info.maxFrom) + ' – ' + fmtDate(info.maxTo) + '</strong></p>'
+      + '<p class="muted small">El resto de días la probabilidad es menor, pero <strong>nunca cero</strong>. Este calendario no es un método anticonceptivo ni sustituye una prueba de embarazo o una consulta médica.</p></div>';
+  } else {
+    h += '<div class="card"><p>Registra el primer día de tu última regla y la app estimará tu ventana fértil, los días de máxima y menor probabilidad y posibles retrasos.</p></div>';
+  }
+  h += '<div class="card"><h2>Registrar regla</h2>'
+    + '<label>Primer día de la regla</label><input type="date" id="periodDate" value="' + todayISO() + '">'
+    + '<div class="row"><div><label>Duración habitual (días)</label><input type="number" id="periodLen" min="1" max="10" value="' + (S.cycle.periodLen || 5) + '"></div>'
+    + '<div><label>Ciclo habitual (días)</label><input type="number" id="cycleLen" min="15" max="60" value="' + (S.cycle.cycleLen || 28) + '"></div></div>'
+    + '<button class="btn btn-primary btn-block btn-big" id="periodAdd" type="button" style="margin-top:12px">Guardar regla</button>'
+    + (S.cycle.periods.length ? '<h3>Reglas registradas</h3>' + S.cycle.periods.slice().sort().reverse().map((d) =>
+        '<div class="checkrow"><label>' + fmtDate(d) + '</label><button class="btn btn-ghost" data-perioddel="' + d + '" type="button" aria-label="Borrar registro">🗑</button></div>').join('') : '')
+    + '</div>';
+  h += '<div class="card amber"><strong>Según tu edad:</strong> ' + cycleAgeNote() + '</div>';
+  h += '<div class="card"><button class="btn btn-block" id="cycleHide" type="button">Ocultar calendario</button>'
+    + '<button class="btn btn-danger btn-block" id="cycleWipe" type="button" style="margin-top:10px">Borrar mis datos del ciclo</button></div>';
+  return h;
+}
+function bindCiclo() {
+  const add = $('#periodAdd'); if (add) add.onclick = () => {
+    const d = $('#periodDate').value; if (!d) return toast('Elige la fecha');
+    S.cycle.periodLen = num($('#periodLen').value) || 5;
+    S.cycle.cycleLen = num($('#cycleLen').value) || 28;
+    if (!S.cycle.periods.includes(d)) S.cycle.periods.push(d);
+    S.cycle.periods.sort(); save(); render(); toast('Regla registrada 🌹');
+  };
+  $$('[data-perioddel]').forEach((b) => b.onclick = () => {
+    S.cycle.periods = S.cycle.periods.filter((d) => d !== b.dataset.perioddel); save(); render();
+  });
+  const hide = $('#cycleHide'); if (hide) hide.onclick = () => { S.cycle.enabled = false; save(); view = 'salud'; render(); };
+  const wipe = $('#cycleWipe'); if (wipe) wipe.onclick = () => {
+    if (confirm('¿Borrar todos los datos de tu ciclo?')) {
+      S.cycle = { enabled: false, periods: [], cycleLen: 28, periodLen: 5 };
+      save(); view = 'salud'; render(); toast('Datos del ciclo borrados');
+    }
+  };
+}
+
+/* ---------------- Ayuda ---------------- */
+function openHelp() {
+  const sec = (t, body) => '<details><summary>' + t + '</summary><p>' + body + '</p></details>';
+  openModal('<h2>❓ Ayuda</h2><p class="muted">Guía sencilla de tu app. Tus datos se guardan solo en este móvil.</p>'
+    + sec('1. Tu perfil', 'En <strong>Perfil</strong> pones tu nombre, edad, altura, peso, actividad, experiencia, días, material y objetivo. Con eso la app calcula tu entrenamiento, tus pesos para empezar y tu comida orientativa. Si eliges «Mujer», la app cambia a aspecto rosa 🌹, el maniquí es mujer y los pesos se adaptan.')
+    + sec('2. Pantalla Hoy', 'Ves tus 3 prioridades: pasos, peso y proteína. Con los botones grandes apuntas <strong>+ Pasos</strong>, <strong>+ Peso</strong> o empiezas a <strong>Entrenar</strong>. Ahí también marcas tu medicación del día.')
+    + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado en grande, con pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo.')
+    + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
+    + sec('5. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
+    + sec('6. Progreso', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana.')
+    + sec('7. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
+    + sec('8. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
+    + sec('9. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
+    + sec('10. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web aún no se conecta por Bluetooth: apunta los datos a mano hasta la versión Android nativa.')
+    + sec('11. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
+    + sec('12. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
+    + '<p class="muted small">Esta app orienta sobre hábitos saludables; no diagnostica ni sustituye a tu médico.</p>'
+    + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong></p>'
+    + '<button class="btn btn-primary btn-block" id="helpClose" type="button">Cerrar ayuda</button>');
+  $('#helpClose').onclick = closeModal;
+}
+
+/* ---------------- Resumen para el médico (imprimible) ---------------- */
+function printSummary() {
+  const p = S.profile || {}; const lw = latestWeight(); const avg = bpAvg7();
+  const w = window.open('', '_blank');
+  if (!w) { toast('Permite las ventanas emergentes para ver el resumen'); return; }
+  const rows = (items) => items.map(([a, b]) => '<tr><td><strong>' + esc(a) + '</strong></td><td>' + esc(b) + '</td></tr>').join('');
+  const actDates = Object.keys(S.activity).sort().slice(-7);
+  w.document.write('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Resumen para el médico</title>'
+    + '<style>body{font-family:system-ui,sans-serif;margin:28px;color:#17302a}table{width:100%;border-collapse:collapse;margin:10px 0}'
+    + 'td,th{border-bottom:1px solid #ccc;padding:7px;text-align:left}h1{font-size:22px}h2{font-size:17px;margin-top:22px}'
+    + '.muted{color:#666;font-size:13px}</style></head><body>'
+    + '<h1>Resumen de salud — ' + esc(p.name || 'Sin nombre') + '</h1>'
+    + '<p class="muted">Generado el ' + fmtDate(todayISO()) + ' con la app de ELDOMTECS INNOVACIONES Y MUSE. Datos registrados por el propio paciente; no es un diagnóstico.</p>'
+    + '<h2>Perfil</h2><table>' + rows([
+      ['Edad / sexo', (p.age || '—') + ' años / ' + (p.sex || '—')],
+      ['Altura / peso', (p.heightCm || '—') + ' cm / ' + (lw ? lw.kg + ' kg (' + fmtDate(lw.date) + ')' : '—')],
+      ['Cintura', p.waistCm ? p.waistCm + ' cm' : '—'],
+      ['Objetivo', p.goal || '—']
+    ]) + '</table>'
+    + '<h2>Tensión arterial</h2>'
+    + (avg ? '<p>Media últimos 7 días: <strong>' + avg.sys + '/' + avg.dia + ' mmHg</strong> (' + avg.n + ' mediciones)</p>' : '<p>Sin mediciones recientes.</p>')
+    + (S.bp.length ? '<table><tr><th>Fecha</th><th>Cifras</th><th>Pulso</th></tr>'
+      + S.bp.slice().reverse().slice(0, 15).map((r) => '<tr><td>' + fmtDate(r.date) + '</td><td>' + r.sys + '/' + r.dia + '</td><td>' + (r.pulse || '—') + '</td></tr>').join('') + '</table>' : '')
+    + '<h2>Medicación recetada</h2>'
+    + (S.meds.length ? '<table><tr><th>Medicamento</th><th>Dosis</th><th>Horas</th><th>Cumplimiento 30 días</th></tr>'
+      + S.meds.map((m) => '<tr><td>' + esc(m.name) + '</td><td>' + esc(m.dose || '') + '</td><td>' + (m.times || []).join(', ')
+        + '</td><td>' + (medAdherence(m) == null ? '—' : medAdherence(m) + '%') + '</td></tr>').join('') + '</table>'
+      : '<p>Sin medicación registrada.</p>')
+    + '<h2>Actividad y entrenamiento</h2>'
+    + (actDates.length ? '<table><tr><th>Día</th><th>Pasos</th><th>Km</th></tr>'
+      + actDates.map((d) => '<tr><td>' + fmtDate(d) + '</td><td>' + (S.activity[d].steps || 0) + '</td><td>' + round1(S.activity[d].km || 0) + '</td></tr>').join('') + '</table>'
+      : '<p>Sin actividad registrada.</p>')
+    + '<p>Sesiones de entrenamiento guardadas: ' + S.sessions.length + '</p>'
+    + '<p class="muted">Creado por ELDOMTECS INNOVACIONES Y MUSE</p>'
+    + '<script>window.onload=function(){window.print()}<\/script></body></html>');
+  w.document.close();
+}
+
+/* ---------------- Modal, navegación y arranque ---------------- */
+function openModal(html) {
+  $('#modalRoot').innerHTML = '<div class="modal-back" id="modalBack"><div class="modal" role="dialog" aria-modal="true">' + html + '</div></div>';
+  $('#modalBack').addEventListener('click', (e) => { if (e.target.id === 'modalBack') closeModal(); });
+}
+function closeModal() { $('#modalRoot').innerHTML = ''; }
+function applyTheme() {
+  const female = S.profile && S.profile.sex === 'mujer';
+  document.body.classList.toggle('female', !!female);
+  document.body.classList.toggle('big', !!(S.profile && S.profile.bigText));
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', female ? '#c2437e' : '#0e7c66');
+  $('#brandSub').textContent = female ? 'Tu plan personal 🌹' : 'Tu plan personal';
+}
+function tabs() {
+  const t = [['hoy','🏠','Hoy'],['plan','🏋️','Plan'],['progreso','📈','Progreso'],['salud','🩺','Salud']];
+  if (S.profile && S.profile.sex === 'mujer' && S.cycle.enabled) t.push(['ciclo','🌹','Ciclo']);
+  t.push(['perfil','👤','Perfil']);
+  return t;
+}
+function render() {
+  applyTheme();
+  if (!S.profile && view !== 'perfil') view = 'perfil';
+  if (view === 'ciclo' && !(S.profile && S.profile.sex === 'mujer' && S.cycle.enabled)) view = 'salud';
+  const app = $('#app');
+  if (view === 'perfil') { app.innerHTML = profileView(); bindProfile(); }
+  else if (view === 'hoy') { app.innerHTML = hoyView(); bindHoy(); }
+  else if (view === 'plan') {
+    app.innerHTML = planView();
+    $$('[data-plantab]').forEach((b) => b.onclick = () => { planTab = b.dataset.plantab; render(); });
+    if (planTab === 'dieta') bindDiet();
+    else {
+      bindExerciseRows();
+      $$('[data-session]').forEach((b) => b.onclick = () => startSession(planDays()[+b.dataset.session]));
+    }
+  }
+  else if (view === 'sesion') { app.innerHTML = sessionView(); bindSession(); }
+  else if (view === 'progreso') { app.innerHTML = progresoView(); bindProgreso(); }
+  else if (view === 'salud') { app.innerHTML = saludView(); bindSalud(); }
+  else if (view === 'ciclo') { app.innerHTML = cicloView(); bindCiclo(); }
+  $('#tabbar').innerHTML = tabs().map(([id, ico, label]) =>
+    '<button type="button" data-tab="' + id + '" class="' + (view === id || (view === 'sesion' && id === 'plan') ? 'active' : '') + '">'
+    + '<span class="ico">' + ico + '</span>' + label + '</button>').join('');
+  $$('#tabbar [data-tab]').forEach((b) => b.onclick = () => { view = b.dataset.tab; render(); window.scrollTo(0, 0); });
+}
+$('#helpBtn').addEventListener('click', openHelp);
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* sin conexión o file://: la app sigue funcionando */ });
+  });
+}
+render();

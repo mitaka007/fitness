@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ELDOMTECS Salud y Forma Física</title>
+<meta name="description" content="App personal de salud y forma física. Creado por ELDOMTECS INNOVACIONES Y MUSE.">
+<meta name="theme-color" content="#0e7c66">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="icons/icon-192.png" alt="" class="brand-icon">
+    <div>
+      <div class="brand-name">Salud y Forma Física</div>
+      <div class="brand-sub" id="brandSub">Tu plan personal</div>
+    </div>
+  </div>
+  <button class="btn btn-ghost" id="helpBtn" type="button" aria-label="Abrir ayuda">? Ayuda</button>
+</header>
+
+<main id="app" class="app" aria-live="polite"></main>
+
+<nav class="tabbar" id="tabbar" aria-label="Secciones"></nav>
+
+<div id="modalRoot"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<footer class="credit">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong></footer>
+
+<script src="app.js"></script>
+</body>
+</html>
