@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 6.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 7.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 6';
+const APP_VERSION = 'Versión 7';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -130,11 +130,12 @@ function progressionAdvice(ex) {
    segmento constantes (brazo, antebrazo, muslo y pierna) y articulaciones
    calculadas por cinemática inversa de dos huesos, de modo que codo y
    rodilla rotan sobre su eje real y pies/manos no deslizan. Las cuatro
-   vistas (lado, diagonal, frente, arriba) son proyecciones de la MISMA
+   vistas (frente, lado, arriba) son proyecciones de la MISMA
    postura, con sus apoyos: banco/camilla, silla, esterilla, asiento,
    mesa, plataforma y polea. La animación interpola entre fotogramas
    clave muestreados (ida y vuelta en bucle). En naranja, el músculo
-   principal. Pausar usa svg.pauseAnimations(). */
+   principal en tono suave; lado cercano en negro y lado lejano en gris.
+   Pausar usa svg.pauseAnimations(). */
 function mannequin(ex, big, angle) {
   const female = S.profile && S.profile.sex === 'mujer';
   angle = angle || 'lado';
@@ -164,7 +165,6 @@ function mannequin(ex, big, angle) {
   const proj = (p) => {
     if (angle === 'frente') return [50 + p[0] * 0.84, 90 - p[1] * 0.80 - p[2] * 0.14];
     if (angle === 'arriba') return [50 + p[0] * 0.84, 52 + p[2] * 0.84];
-    if (angle === 'diagonal') return [50 + p[2] * 0.66 + p[0] * 0.40, 92 - p[1] * 0.80 - p[0] * 0.10];
     return [50 + p[2] * 0.84, 93 - p[1] * 0.84]; // lado: +z hacia la derecha
   };
   const f1 = (n) => Math.round(n * 10) / 10;
@@ -327,11 +327,7 @@ function mannequin(ex, big, angle) {
       return '<rect class="' + cls + '" x="' + f1(Math.min(a[0], b[0])) + '" y="' + f1(Math.min(a[1], b[1]))
         + '" width="' + f1(Math.abs(b[0] - a[0])) + '" height="' + f1(Math.abs(b[1] - a[1])) + '" rx="1.6"/>';
     }
-    const top = [[x1, y2, z1], [x2, y2, z1], [x2, y2, z2], [x1, y2, z2]].map(pt).join(' ');
-    const side = [[x2, y2, z1], [x2, y2, z2], [x2, y1, z2], [x2, y1, z1]].map(pt).join(' ');
-    const front = [[x1, y2, z2], [x2, y2, z2], [x2, y1, z2], [x1, y1, z2]].map(pt).join(' ');
-    return '<polygon class="mq-prop-side" points="' + side + '"/><polygon class="mq-prop-front" points="'
-      + front + '"/><polygon class="' + cls + '" points="' + top + '"/>';
+    return '';
   }
   const leg4 = (x1, x2, z1, z2, yTop) => box(x1, x1 + 3, 0, yTop, z1, z1 + 3, 'mq-prop-dark')
     + box(x2 - 3, x2, 0, yTop, z1, z1 + 3, 'mq-prop-dark')
@@ -366,15 +362,16 @@ function mannequin(ex, big, angle) {
   }
 
   /* ---------- Equipamiento que sigue a las manos ---------- */
-  function dumbbell(get) {
+  function dumbbell(get, far) {
     const c = FR.map((F) => proj(get(F)));
-    const vals = c.map((q) => 'translate(' + f1(q[0]) + ' ' + f1(q[1]) + ')');
+    // animateTransform type=translate exige valores «x y», no translate(...)
+    const vals = c.map((q) => f1(q[0]) + ' ' + f1(q[1]));
     const shape = angle === 'lado'
       ? '<rect class="mq-weight" x="-3.4" y="-7" width="6.8" height="14" rx="2"/><circle class="mq-dbhub" r="2"/>'
       : '<line class="mq-dbbar" x1="-8" y1="0" x2="8" y2="0"/>'
         + '<rect class="mq-weight" x="-11" y="-6" width="4.6" height="12" rx="1.8"/>'
         + '<rect class="mq-weight" x="6.4" y="-6" width="4.6" height="12" rx="1.8"/>';
-    return '<g transform="' + vals[0] + '">' + shape
+    return '<g class="' + (far ? 'mq-db-far' : 'mq-db-near') + '" transform="translate(' + vals[0] + ')">' + shape
       + '<animateTransform attributeName="transform" type="translate" dur="' + dur
       + '" repeatCount="indefinite" calcMode="spline" keyTimes="0;.125;.25;.375;.5;.625;.75;.875;1"'
       + ' keySplines=".42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1;.42 0 .58 1"'
@@ -382,8 +379,8 @@ function mannequin(ex, big, angle) {
   }
   function equipSvg() {
     const e = spec.equip;
-    const edz = (angle === 'lado' || angle === 'diagonal') ? 5.2 : 0;
-    if (e === 'db') return dumbbell((F) => V.add(F.wrL, [0, 0, -edz])) + dumbbell((F) => V.add(F.wrR, [0, 0, edz]));
+    const edz = angle === 'lado' ? 5.2 : 0;
+    if (e === 'db') return dumbbell((F) => V.add(F.wrL, [0, 0, -edz]), true) + dumbbell((F) => V.add(F.wrR, [0, 0, edz]));
     if (e === 'dbR') return dumbbell((F) => V.add(F.wrR, [0, 0, edz]));
     if (e === 'goblet') return dumbbell((F) => V.lerp(F.wrL, F.wrR, 0.5));
     if (e === 'bar' || e === 'barback' || e === 'handle') {
@@ -398,7 +395,7 @@ function mannequin(ex, big, angle) {
         s += dot((F) => [18, mid(F)[1], mid(F)[2] + edz], 'mq-weight', e === 'handle' ? 3.2 : 6.4)
           + dot((F) => [18, mid(F)[1], mid(F)[2] + edz], 'mq-dbhub', 2.2);
       } else {
-        s += dumbbell(endL) + dumbbell(endR);
+        s += dumbbell(endL, true) + dumbbell(endR);
       }
       return s;
     }
@@ -410,8 +407,8 @@ function mannequin(ex, big, angle) {
     const sh = 'sh' + side, el = 'el' + side, wr = 'wr' + side;
     const hip = 'hip' + side, kn = 'kn' + side, an = 'an' + side, toe = 'toe' + side;
     const far = side === 'L' ? ' mq-far2' : '';
-    // Separación visual de extremidades en perfil/diagonal (no cambia la postura)
-    const dz = (angle === 'lado' || angle === 'diagonal') ? (side === 'R' ? 5.2 : -5.2) : 0;
+    // Separación visual de extremidades en perfil (no cambia la postura)
+    const dz = angle === 'lado' ? (side === 'R' ? 5.2 : -5.2) : 0;
     const J = (k) => (F) => V.add(F[k], [0, 0, dz]);
     let s = '';
     s += seg(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
@@ -448,7 +445,7 @@ function mannequin(ex, big, angle) {
     }
     s += dot((F) => V.add(F.head, V.mul(back(F), 2.5)), 'mq-hair', 6.9);
     s += dot((F) => F.head, 'mq-head', 6.7);
-    if (angle === 'lado' || angle === 'diagonal') {
+    if (angle === 'lado') {
       s += dot((F) => V.add(F.head, [0, 1, 4.6]), 'mq-eye', 1.25);
     } else if (angle === 'frente') {
       s += dot((F) => V.add(F.head, [-3, 1, 0]), 'mq-eye', 1.25)
@@ -461,17 +458,14 @@ function mannequin(ex, big, angle) {
       + [26, 50, 74].map((v) => '<line class="mq-plangrid" x1="2" y1="' + v + '" x2="98" y2="' + v + '"/>'
         + '<line class="mq-plangrid" x1="' + v + '" y1="2" x2="' + v + '" y2="98"/>').join('')
     : '<rect class="mq-scene" x="0" y="0" width="100" height="100"/>'
-      + (angle === 'diagonal'
-        ? '<polygon class="mq-floor-diag" points="2,98 70,98 98,84 30,84"/>'
-        : '<rect class="mq-floor" x="0" y="93" width="100" height="7"/>'
-          + '<line class="mq-ground" x1="2" y1="93" x2="98" y2="93"/>');
+      + '<rect class="mq-floor" x="0" y="93" width="100" height="7"/>'
+      + '<line class="mq-ground" x1="2" y1="93" x2="98" y2="93"/>';
   const shadow = angle === 'arriba' ? ''
     : '<ellipse class="mq-shadow" cx="50" cy="94.5" rx="38" ry="3"/>';
   const torso = seg((F) => F.pel, (F) => F.chest, female ? 'mq-torso-top' : 'mq-torso', 12.5)
     + seg((F) => F.hipL, (F) => F.hipR, 'mq-shortsline', 11);
   const body = propsSvg() + shadow + limb('L') + torso + muscleSvg() + headSvg() + limb('R') + equipSvg();
-  const angleLabel = angle === 'arriba' ? 'desde arriba' : angle === 'frente' ? 'de frente'
-    : angle === 'diagonal' ? 'en diagonal' : 'de lado';
+  const angleLabel = angle === 'arriba' ? 'desde arriba' : angle === 'frente' ? 'de frente' : 'de lado';
   return '<svg class="mannequin mq-' + ex.type + ' mq-angle-' + angle + (big ? ' big' : '')
     + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado ' + angleLabel + ': ' + esc(ex.name) + '">'
     + backdrop + body + '</svg>';
@@ -723,7 +717,7 @@ function exerciseModal(id, onClose) {
   const e = findExercise(id); if (!e) return;
   const w = startWeight(e); const adv = progressionAdvice(e);
   let angle = 'lado'; let paused = false;
-  const angles = [['lado', 'De lado'], ['diagonal', 'Diagonal'], ['frente', 'De frente'], ['arriba', 'De arriba']];
+  const angles = [['frente', 'De frente'], ['lado', 'De lado'], ['arriba', 'De arriba']];
   openModal('<div class="mq-modal-head"><h2>' + esc(e.name) + '</h2>'
     + '<button class="btn mq-x" id="mqClose" type="button" aria-label="Cerrar">✕</button></div>'
     + '<div id="mqWrap">' + mannequin(e, true, angle) + '</div>'
@@ -733,7 +727,7 @@ function exerciseModal(id, onClose) {
     + '<div class="row" style="margin:10px 0"><button class="btn btn-block" id="mqPause" type="button">⏸ Pausar</button></div>'
     + '<p><span class="chip">' + e.sets + ' series × ' + esc(e.reps) + '</span>'
     + '<span class="chip">Descanso ' + e.rest + ' s</span><span class="chip">' + esc(e.muscle) + '</span></p>'
-    + '<p class="muted small"><span class="mq-muscle-dot"></span> En naranja, los músculos principales que trabajas.</p>'
+    + '<p class="muted small"><span class="mq-muscle-dot"></span> En tono suave, los músculos principales que trabajas.</p>'
     + (w ? '<p style="font-size:1.15rem"><strong>Peso para empezar: ' + w.lo + '–' + w.hi + ' kg</strong> ' + w.unit + '</p>'
          : '<p style="font-size:1.15rem"><strong>Con tu peso corporal</strong></p>')
     + '<p>' + esc(e.how) + '</p>'
@@ -1360,7 +1354,7 @@ function openHelp() {
   openModal('<h2>❓ Ayuda</h2><p class="muted">Guía sencilla de tu app. Tus datos se guardan solo en este móvil.</p>'
     + sec('1. Tu perfil', 'En <strong>Perfil</strong> pones tu nombre, edad, altura, peso, actividad, experiencia, días, material y objetivo. Con eso la app calcula tu entrenamiento, tus pesos para empezar y tu comida orientativa. Si eliges «Mujer», la app cambia a aspecto rosa 🌹, el maniquí es mujer y los pesos se adaptan.')
     + sec('2. Pantalla Hoy', 'Ves tus 3 prioridades: pasos, peso y proteína. Con los botones grandes apuntas <strong>+ Pasos</strong>, <strong>+ Peso</strong> o empiezas a <strong>Entrenar</strong>. Ahí también marcas tu medicación del día.')
-    + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado a pantalla completa, con cuatro ángulos (de lado, diagonal, de frente y de arriba), pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo.')
+    + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado a pantalla completa, con tres ángulos (de frente, de lado y de arriba), pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo.')
     + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
     + sec('5. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
     + sec('6. Progreso', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana.')

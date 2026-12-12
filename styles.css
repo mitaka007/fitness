@@ -135,35 +135,35 @@ th,td{padding:8px 6px; border-bottom:1px solid var(--border); text-align:left; v
 .mq-x{flex:0 0 auto; min-width:52px; font-size:1.1rem}
 .anglebar{display:flex; gap:6px; margin:12px 0 4px}
 .anglebar .btn{flex:1; padding:12px 2px; font-size:.92rem}
-.mq-muscle-dot{display:inline-block; width:12px; height:12px; border-radius:50%; background:#f59e0b; vertical-align:-1px}
-.mq-scene{fill:var(--surface2)}
-.mq-decor{fill:var(--accent-soft)}
-.mq-floor{fill:var(--accent-soft); opacity:.55}
-.mq-floor-diag{fill:var(--accent-soft); opacity:.8}
-.mq-shadow{fill:rgba(20,50,45,.14)}
-.mq-line{stroke:#2f5d52; stroke-width:7.5; stroke-linecap:round; stroke-linejoin:round; fill:none}
-.mq-far{opacity:.34; stroke-width:6.5}
-.mq-joint{fill:#2f5d52}
-.mq-hand{fill:#e8b48c; stroke:#2f5d52; stroke-width:1.4}
-.mq-shoe{fill:#22303c}
-.mq-head{fill:#eec39e; stroke:#2f5d52; stroke-width:1.6}
-.mq-hair{fill:#4a2f28}
-.mq-haircap{fill:#4a2f28}
-body.female .mq-hair, body.female .mq-haircap{fill:#6d2438}
-.mq-eye{fill:#22303c}
-.mq-smile{stroke:#22303c; stroke-width:1.6; fill:none; stroke-linecap:round}
-.mq-shirt{stroke:var(--accent); stroke-width:12.5; stroke-linecap:round; fill:none}
-.mq-top{stroke:#e7548c; stroke-width:12.5; stroke-linecap:round; fill:none}
-.mq-shirt-fill{fill:var(--accent)}
-.mq-top-fill{fill:#e7548c}
-.mq-shorts{fill:#22303c}
-.mq-muscle{stroke:#f59e0b; stroke-width:6; stroke-linecap:round; fill:none; opacity:.92}
-.mq-muscle-fill{fill:#f59e0b; opacity:.6}
-.mq-weight{fill:#334155}
-.mq-dbbar{stroke:#64748b; stroke-width:3.5; stroke-linecap:round; fill:none}
+.mq-muscle-dot{display:inline-block; width:12px; height:12px; border-radius:50%; background:#9db2c4; vertical-align:-1px}
+.mq-scene{fill:#f2f2f0}
+.mq-decor{fill:#e6e6e3}
+.mq-floor{fill:#e2e2df}
+.mq-shadow{fill:rgba(0,0,0,.12)}
+.mq-line{stroke:#2b2b30; stroke-width:7.5; stroke-linecap:round; stroke-linejoin:round; fill:none}
+.mq-far{stroke:#b9bcc2; stroke-width:6.5}
+.mq-joint{fill:#2b2b30}
+.mq-hand{fill:#d8d5d0; stroke:#2b2b30; stroke-width:1.4}
+.mq-shoe{fill:#17171a}
+.mq-head{fill:#d8d5d0; stroke:#2b2b30; stroke-width:1.6}
+.mq-hair{fill:#3a3a40}
+.mq-haircap{fill:#3a3a40}
+.mq-eye{fill:#26262b}
+.mq-smile{stroke:#26262b; stroke-width:1.6; fill:none; stroke-linecap:round}
+.mq-shirt{stroke:#3a3a40; stroke-width:12.5; stroke-linecap:round; fill:none}
+.mq-top{stroke:#b98a94; stroke-width:12.5; stroke-linecap:round; fill:none}
+.mq-shirt-fill{fill:#3a3a40}
+.mq-top-fill{fill:#b98a94}
+.mq-shorts{fill:#26262b}
+.mq-muscle{stroke:#9db2c4; stroke-width:6; stroke-linecap:round; fill:none; opacity:.9}
+.mq-muscle-fill{fill:#9db2c4; opacity:.55}
+.mq-weight{fill:#26262b}
+.mq-db-far .mq-weight{fill:#a9adb4}
+.mq-db-far .mq-dbbar{stroke:#b9bcc2}
+.mq-db-far .mq-dbhub{fill:#c9ccd1}
+.mq-dbbar{stroke:#6b6f76; stroke-width:3.5; stroke-linecap:round; fill:none}
 .mq-prop{stroke:var(--muted); stroke-width:4.5; stroke-linecap:round; fill:none; opacity:.8}
-.mq-prop-fill{fill:#9db8b0; opacity:.85}
-body.female .mq-prop-fill{fill:#dfa9c2}
+.mq-prop-fill{fill:#c9cbce}
 .mq-ground{stroke:var(--muted); stroke-width:3; stroke-linecap:round; opacity:.55}
 .mq-move{transform-box:view-box; will-change:transform}
 @keyframes mq-k-press{0%,100%{transform:translateY(0)}50%{transform:translateY(13px)}}
@@ -204,8 +204,8 @@ body.female .mq-prop-fill{fill:#dfa9c2}
 .mq-a-lunge{animation:mq-k-lunge 1.7s ease-in-out infinite}
 .mq-a-plank{animation:mq-k-plank 1.9s ease-in-out infinite}
 /* Vista de arriba (cenital): suelo en planta y animaciones propias */
-.mq-planfloor{fill:var(--accent-soft); opacity:.45}
-.mq-plangrid{stroke:var(--muted); stroke-width:1.2; opacity:.35}
+.mq-planfloor{fill:#eeeeec}
+.mq-plangrid{stroke:#c9c9c6; stroke-width:1.2}
 @keyframes mq-k-topopen{0%,100%{transform:scale(.86,1)}50%{transform:scale(1.06,1)}}
 @keyframes mq-k-toppush{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
 @keyframes mq-k-topbob{0%,100%{transform:translateY(0)}50%{transform:translateY(3.5px)}}
@@ -257,26 +257,30 @@ svg.chart{width:100%; height:140px; background:var(--surface2); border-radius:12
 }
 
 /* Maniquí anatómico v5: esqueleto articulado y apoyos */
-.mq-skin{stroke:#d99a68;stroke-linecap:round;stroke-linejoin:round;fill:none}
-.mq-far2{opacity:.42}
-.mq-torso{stroke:var(--accent);stroke-linecap:round;fill:none}
-.mq-torso-top{stroke:#e7548c;stroke-linecap:round;fill:none}
-.mq-sleeve{stroke:var(--accent);stroke-linecap:round;fill:none}
-.mq-sleeve-top{stroke:#e7548c;stroke-linecap:round;fill:none}
-.mq-shortsline{stroke:#22303c;stroke-linecap:round;fill:none}
-.mq-shoeline{stroke:#22303c;stroke-linecap:round;fill:none}
-.mq-joint2{fill:#c9854f;stroke:#8a5a33;stroke-width:.8}
-.mq-muscle2{stroke:#f59e0b;stroke-linecap:round;fill:none;opacity:.95}
-.mq-hairline{stroke:#6d2438;stroke-linecap:round;fill:none}
-.mq-pad{fill:#7d9b92}
-body.female .mq-pad{fill:#d98cae}
-.mq-mat{fill:#b9d8cf}
-body.female .mq-mat{fill:#f3c6da}
-.mq-machine{fill:#8fa8a0}
-.mq-weights{fill:#5b6b66}
-.mq-table{fill:#a98a68}
-.mq-prop-dark{fill:#5f7a72}
-.mq-prop-side{fill:#87a49a}
-.mq-prop-front{fill:#749186}
-.mq-cable{stroke:#64748b;stroke-linecap:round;fill:none}
-.mq-dbhub{fill:#94a3b8}
+.mq-skin{stroke:#2b2b30;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.mq-far2{stroke:#b9bcc2;fill:#c9ccd1}
+.mq-hand.mq-far2{fill:#c9ccd1;stroke:#a9adb4}
+.mq-joint2.mq-far2{fill:#c9ccd1;stroke:#a9adb4}
+.mq-torso{stroke:#3a3a40;stroke-linecap:round;fill:none}
+.mq-torso-top{stroke:#b98a94;stroke-linecap:round;fill:none}
+.mq-sleeve{stroke:#3a3a40;stroke-linecap:round;fill:none}
+.mq-sleeve.mq-far2{stroke:#b9bcc2}
+.mq-sleeve-top{stroke:#b98a94;stroke-linecap:round;fill:none}
+.mq-sleeve-top.mq-far2{stroke:#cdb4ba}
+.mq-shortsline{stroke:#26262b;stroke-linecap:round;fill:none}
+.mq-shortsline.mq-far2{stroke:#a9adb4}
+.mq-shoeline{stroke:#17171a;stroke-linecap:round;fill:none}
+.mq-shoeline.mq-far2{stroke:#a9adb4}
+.mq-joint2{fill:#d8d5d0;stroke:#2b2b30;stroke-width:.8}
+.mq-muscle2{stroke:#9db2c4;stroke-linecap:round;fill:none;opacity:.9}
+.mq-hairline{stroke:#55555c;stroke-linecap:round;fill:none}
+.mq-pad{fill:#b7babe}
+.mq-mat{fill:#d9dadb}
+.mq-machine{fill:#c4c6c9}
+.mq-weights{fill:#7c7f85}
+.mq-table{fill:#c9c9c9}
+.mq-prop-dark{fill:#8f9298}
+.mq-prop-side{fill:#bdbfc3}
+.mq-prop-front{fill:#a9adb4}
+.mq-cable{stroke:#8a8e96;stroke-linecap:round;fill:none}
+.mq-dbhub{fill:#9a9ea6}
