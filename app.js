@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 9.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 10.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 9';
+const APP_VERSION = 'Versión 10';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -68,7 +68,7 @@ const EXERCISES = {
     {id:'remo-maquina', name:'Remo en máquina o polea baja', muscle:'Espalda', type:'pull', sets:3, reps:'10-12', rest:75, factor:0.40, unit:'total', how:'Tira del agarre hacia el abdomen con el pecho abierto y sin balancearte.'},
     {id:'prensa', name:'Prensa de piernas', muscle:'Piernas', type:'leg', sets:3, reps:'10-12', rest:90, factor:0.90, unit:'total', how:'Empuja la plataforma sin bloquear las rodillas al final y baja con control.'},
     {id:'curl-biceps', name:'Curl de bíceps con mancuernas', muscle:'Bíceps', type:'pull', sets:2, reps:'10-15', rest:60, factor:0.09, unit:'mancuerna', how:'Codos pegados al cuerpo, sube y baja despacio sin balancear el tronco.'},
-    {id:'plancha', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'Antebrazos en el suelo, cuerpo en línea recta y abdomen apretado, respirando.'}
+    {id:'plancha', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'La animación pasa de rodillas apoyadas a la plancha completa: antebrazos en el suelo, codos bajo los hombros y cuerpo en línea recta. Mantén la posición final respirando.'}
   ],
   casa: [
     {id:'press-suelo', name:'Press con mancuernas en el suelo', muscle:'Pecho, hombros y tríceps', type:'push', sets:3, reps:'8-12', rest:90, factor:0.15, unit:'mancuerna', how:'Túmbate en el suelo con las rodillas flexionadas, baja hasta tocar con los codos y empuja.'},
@@ -78,7 +78,7 @@ const EXERCISES = {
     {id:'press-hombro-casa', name:'Press de hombros con mancuernas', muscle:'Hombros', type:'push', sets:3, reps:'8-12', rest:75, factor:0.11, unit:'mancuerna', how:'De pie o sentado, empuja hacia arriba sin arquear la espalda.'},
     {id:'zancadas', name:'Zancadas con mancuernas', muscle:'Piernas y glúteos', type:'leg', sets:3, reps:'8-10 por pierna', rest:90, factor:0.11, unit:'mancuerna', how:'Da un paso largo, baja recto y vuelve empujando con la pierna delantera.'},
     {id:'curl-casa', name:'Curl de bíceps con mancuernas', muscle:'Bíceps', type:'pull', sets:2, reps:'10-15', rest:60, factor:0.08, unit:'mancuerna', how:'Codos pegados al cuerpo, movimiento lento y controlado.'},
-    {id:'plancha-casa', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'Cuerpo en línea recta, abdomen apretado y respiración tranquila.'}
+    {id:'plancha-casa', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'La animación pasa de rodillas apoyadas a la plancha completa: cuerpo en línea recta y abdomen apretado. Mantén la posición final con respiración tranquila.'}
   ],
   sin: [
     {id:'flexiones', name:'Flexiones (pared, mesa o suelo)', muscle:'Pecho, hombros y tríceps', type:'push', sets:3, reps:'6-15', rest:75, factor:0, unit:'corporal', how:'Elige la altura que te permita bajar con control manteniendo el cuerpo recto.'},
@@ -86,7 +86,7 @@ const EXERCISES = {
     {id:'puente', name:'Puente de glúteos', muscle:'Glúteos y femoral', type:'hinge', sets:3, reps:'12-15', rest:60, factor:0, unit:'corporal', how:'Túmbate boca arriba, empuja con los talones y aprieta los glúteos arriba 1 segundo.'},
     {id:'remo-mesa', name:'Remo bajo una mesa firme', muscle:'Espalda y bíceps', type:'pull', sets:3, reps:'8-12', rest:75, factor:0, unit:'corporal', how:'Bajo una mesa sólida, tira del pecho hacia el borde con el cuerpo recto. Si no es segura, sáltalo.'},
     {id:'zancada-sin', name:'Zancadas sin peso', muscle:'Piernas y glúteos', type:'leg', sets:3, reps:'8-10 por pierna', rest:75, factor:0, unit:'corporal', how:'Paso largo, baja recto y vuelve. Agárrate a una pared si pierdes el equilibrio.'},
-    {id:'plancha-sin', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'Antebrazos en el suelo y cuerpo en línea recta, sin hundir la cadera.'}
+    {id:'plancha-sin', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'La animación pasa de rodillas apoyadas a la plancha completa: antebrazos en el suelo y cuerpo en línea recta, sin hundir la cadera. Mantén la posición final.'}
   ]
 };
 /* Claves técnicas cortas por ejercicio (seguridad para principiantes).
@@ -108,7 +108,7 @@ const TECH_CUES = {
   'zancadas': ['Tronco recto y mirada al frente.', 'Rodilla delantera en línea con el pie, sin meterse hacia dentro.', 'Baja recto, sin que la rodilla trasera golpee el suelo.', 'Empuja con el pie delantero completo para volver.'],
   'flexiones': ['Cuerpo en línea recta de la cabeza a los talones.', 'Manos bajo los hombros; codos a unos 45° del tronco.', 'Cuello neutro: mira al suelo, un poco por delante.', 'Si pierdes la línea, apoya las rodillas o sube las manos a una mesa.'],
   'puente': ['Empuja con los talones y aprieta los glúteos arriba.', 'No arquees la zona lumbar al final del movimiento.', 'Rodillas en línea con los pies, sin abrirse ni cerrarse.', 'Baja despacio, vértebra a vértebra no hace falta: con control.'],
-  'plancha': ['Cuerpo en línea recta, sin hundir ni levantar la cadera.', 'Codos bajo los hombros y cuello neutro, mirando al suelo.', 'Abdomen y glúteos apretados, respirando con normalidad.', 'Para en cuanto pierdas la postura, aunque no cumplas el tiempo.']
+  'plancha': ['Cuerpo en línea recta, sin hundir ni levantar la cadera.', 'Codos bajo los hombros y cuello neutro, mirando al suelo.', 'Abdomen y glúteos apretados, respirando con normalidad.', 'Mantén la posición final; para en cuanto pierdas la postura.']
 };
 TECH_CUES['press-hombro-casa'] = TECH_CUES['press-hombro'];
 TECH_CUES['peso-muerto-manc'] = TECH_CUES['peso-muerto-rumano'];
@@ -207,44 +207,44 @@ function mannequin(ex, big, angle) {
   const stand = (extra) => Object.assign({
     pel: [0, 46, 0], chest: [0, 73, 1], head: [0, 85, 2],
     wL: [-17, 50, 3], wR: [17, 50, 3], aL: [-10, 4, 0], aR: [10, 4, 0],
-    ePole: [24, -8, -14], kPole: [6, 0, 34], toe: [0, -3, 10]
+    ePole: [24, -8, -14], kPole: [6, 0, 34], toe: [0, -3, 8]
   }, extra || {});
   const POSES = {
-    'press-banca': { dur: 2.6, equip: 'bar', muscle: 'chest', props: ['bench', 'rack'],
+    'press-banca': { face: 'up', dur: 2.6, equip: 'bar', muscle: 'chest', props: ['bench', 'rack'],
       a: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-18, 73, -19], wR: [18, 73, -19],
            aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [20, -16, -8], kPole: [8, 18, 30], toe: [0, -3, 10] },
       b: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-17, 50, -14], wR: [17, 50, -14],
            aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [20, -18, -16], kPole: [8, 18, 30], toe: [0, -3, 10] } },
-    'press-suelo': { dur: 2.6, equip: 'db', muscle: 'chest', props: ['mat'],
+    'press-suelo': { face: 'up', dur: 2.6, equip: 'db', muscle: 'chest', props: ['mat'],
       a: { pel: [0, 8, 4], chest: [0, 9, -22], head: [0, 10, -36], wL: [-17, 41, -21], wR: [17, 41, -21],
            aL: [-14, 4, 28], aR: [14, 4, 28], ePole: [26, -16, -8], kPole: [8, 20, 26], toe: [0, -3, 10] },
       b: { pel: [0, 8, 4], chest: [0, 9, -22], head: [0, 10, -36], wL: [-17, 19, -17], wR: [17, 19, -17],
            aL: [-14, 4, 28], aR: [14, 4, 28], ePole: [21, -20, -14], kPole: [8, 20, 26], toe: [0, -3, 10] } },
     'press-hombro': { dur: 2.4, equip: 'db', muscle: 'shoulder', props: [],
-      a: stand({ wL: [-20, 75, 5], wR: [20, 75, 5], ePole: [24, -20, 8] }),
-      b: stand({ wL: [-14, 102, 2], wR: [14, 102, 2], ePole: [24, -6, -4] }) },
-    'jalon': { dur: 2.6, equip: 'bar', cable: [0, 92, -27], muscle: 'back', props: ['latseat', 'tower'],
-      a: { pel: [0, 33, 0], chest: [0, 60, 0], head: [0, 72, 1], wL: [-27, 85, -3], wR: [27, 85, -3],
+      a: stand({ wL: [-20, 74, 0], wR: [20, 74, 0], aL: [-9, 4, 0], aR: [9, 4, 0], ePole: [24, -20, 8] }),
+      b: stand({ wL: [-17, 101, -2], wR: [17, 101, -2], aL: [-9, 4, 0], aR: [9, 4, 0], ePole: [24, -6, -4] }) },
+    'jalon': { dur: 2.6, equip: 'bar', cable: [0, 92, -24], muscle: 'back', props: ['latseat', 'tower'],
+      a: { pel: [0, 33, 0], chest: [0, 60, 0], head: [0, 72, 1], wL: [-27, 85, 6], wR: [27, 85, 6],
            aL: [-13, 4, 24], aR: [13, 4, 24], ePole: [30, -4, -18], kPole: [8, 16, 34], toe: [0, -3, 10] },
-      b: { pel: [0, 33, 0], chest: [0, 60, 2], head: [0, 72, 3], wL: [-21, 58, 10], wR: [21, 58, 10],
+      b: { pel: [0, 33, 0], chest: [0, 60, 2], head: [0, 72, 3], wL: [-21, 58, 12], wR: [21, 58, 12],
            aL: [-13, 4, 24], aR: [13, 4, 24], ePole: [24, -24, -16], kPole: [8, 16, 34], toe: [0, -3, 10] } },
     'remo-maquina': { dur: 2.5, equip: 'handle', cable: [0, 40, 47], muscle: 'back', props: ['rowseat', 'footplate'],
       a: { pel: [0, 31, -2], chest: [0, 58, 1], head: [0, 70, 3], wL: [-7, 47, 33], wR: [7, 47, 33],
            aL: [-12, 14, 39], aR: [12, 14, 39], ePole: [24, -18, -6], kPole: [8, 24, 30], toe: [0, 9, 2] },
       b: { pel: [0, 31, -2], chest: [0, 58, 0], head: [0, 70, 2], wL: [-13, 44, 10], wR: [13, 44, 10],
            aL: [-12, 14, 39], aR: [12, 14, 39], ePole: [28, -16, -22], kPole: [8, 24, 30], toe: [0, 9, 2] } },
-    'remo-mancuerna': { dur: 2.5, equip: 'dbR', muscle: 'back', props: ['chairSide'],
-      a: { pel: [0, 46, 0], chest: [0, 48, 24], head: [0, 50, 38], wL: [-11, 34, 30], wR: [18, 19, 24],
-           aL: [-11, 36, 8], aR: [14, 4, -15], ePole: [26, -10, -20], kPole: [6, 10, 30],
+    'remo-mancuerna': { face: 'down', dur: 2.5, equip: 'dbR', muscle: 'back', props: ['chairSide'],
+      a: { pel: [0, 46, 0], chest: [0, 48, 24], head: [0, 49, 34], wL: [-11, 34, 30], wR: [18, 19, 24],
+           aL: [-11, 36, 8], aR: [14, 4, -8], ePole: [26, -10, -20], kPole: [6, 10, 30],
            elbL: [-13, 41, 25], kneL: [-11, 36, 24], toe: [0, -3, 10] },
-      b: { pel: [0, 46, 0], chest: [0, 48, 24], head: [0, 50, 38], wL: [-11, 34, 30], wR: [20, 41, 6],
-           aL: [-11, 36, 8], aR: [14, 4, -15], ePole: [28, 8, -26], kPole: [6, 10, 30],
+      b: { pel: [0, 46, 0], chest: [0, 48, 24], head: [0, 49, 34], wL: [-11, 34, 30], wR: [20, 41, 6],
+           aL: [-11, 36, 8], aR: [14, 4, -8], ePole: [28, 8, -26], kPole: [6, 10, 30],
            elbL: [-13, 41, 25], kneL: [-11, 36, 24], toe: [0, -3, 10] } },
     'remo-mesa': { dur: 2.6, equip: 'none', muscle: 'back', props: ['table'],
-      a: { pel: [0, 27, 18], chest: [0, 39, -10], head: [0, 44, -24], wL: [-14, 61, -9], wR: [14, 61, -9],
-           aL: [-9, 5, 50], aR: [9, 5, 50], ePole: [26, -20, -6], kPole: [6, 8, 30], toe: [0, -4, -8] },
-      b: { pel: [0, 34, 14], chest: [0, 47, -12], head: [0, 52, -26], wL: [-14, 61, -9], wR: [14, 61, -9],
-           aL: [-9, 5, 50], aR: [9, 5, 50], ePole: [28, -24, -18], kPole: [6, 8, 30], toe: [0, -4, -8] } },
+      a: { pel: [0, 22, 16], chest: [0, 33, -9], head: [0, 37, -22], wL: [-14, 61, -2], wR: [14, 61, -2],
+           aL: [-9, 5, 54], aR: [9, 5, 54], ePole: [26, -20, -6], kPole: [6, 8, 30], toe: [0, -4, -8] },
+      b: { pel: [0, 31, 21], chest: [0, 48, 0], head: [0, 52, -11], wL: [-14, 61, -2], wR: [14, 61, -2],
+           aL: [-9, 5, 54], aR: [9, 5, 54], ePole: [28, -24, -18], kPole: [6, 8, 30], toe: [0, -4, -8] } },
     'curl-biceps': { dur: 2.3, equip: 'db', muscle: 'biceps', props: [],
       a: stand({ wL: [-18, 47, 4], wR: [18, 47, 4], ePole: [10, -20, -18] }),
       b: stand({ wL: [-18, 69, 13], wR: [18, 69, 13], ePole: [10, -22, -20] }) },
@@ -258,41 +258,41 @@ function mannequin(ex, big, angle) {
            aL: [-14, 4, 2], aR: [14, 4, 2], ePole: [18, -26, 4], kPole: [16, 6, 38], toe: [0, -3, 10] } },
     'sentadilla-silla': { dur: 2.8, equip: 'none', muscle: 'thigh', props: ['chair'],
       a: stand({ wL: [-16, 58, 16], wR: [16, 58, 16], aL: [-13, 4, 8], aR: [13, 4, 8], ePole: [20, -22, -8] }),
-      b: { pel: [0, 40, -13], chest: [0, 64, 1], head: [0, 76, 5], wL: [-16, 56, 22], wR: [16, 56, 22],
+      b: { pel: [0, 40, -16], chest: [0, 64, -2], head: [0, 76, 2], wL: [-16, 56, 20], wR: [16, 56, 20],
            aL: [-13, 4, 8], aR: [13, 4, 8], ePole: [20, -22, -8], kPole: [14, 8, 38], toe: [0, -3, 10] } },
     'peso-muerto-rumano': { dur: 2.9, equip: 'bar', muscle: 'ham', props: [],
       a: stand({ wL: [-17, 47, 11], wR: [17, 47, 11], ePole: [16, -18, -16] }),
-      b: { pel: [0, 49, -15], chest: [0, 63, 11], head: [0, 65, 23], wL: [-17, 30, 11], wR: [17, 30, 11],
+      b: { pel: [0, 49, -15], chest: [0, 63, 11], head: [0, 64, 19], wL: [-17, 30, 11], wR: [17, 30, 11],
            aL: [-11, 4, 0], aR: [11, 4, 0], ePole: [16, -18, -16], kPole: [6, 2, 34], toe: [0, -3, 10] } },
-    'prensa': { dur: 2.7, equip: 'none', muscle: 'thigh', props: ['legpress'],
-      a: { pel: [0, 30, -10], chest: [0, 51, -25], head: [0, 61, -31], wL: [-17, 34, -16], wR: [17, 34, -16],
-           aL: [-13, 50, 34], aR: [13, 50, 34], ePole: [22, -16, -10], kPole: [10, 30, 16], toe: [0, 10, 2] },
-      b: { pel: [0, 30, -10], chest: [0, 51, -25], head: [0, 61, -31], wL: [-17, 34, -16], wR: [17, 34, -16],
-           aL: [-13, 44, 27], aR: [13, 44, 27], ePole: [22, -16, -10], kPole: [18, 30, 22], toe: [0, 10, 2] } },
+    'prensa': { face: 'up', dur: 2.7, equip: 'none', muscle: 'thigh', props: ['legpress'],
+      a: { pel: [0, 30, 0], chest: [0, 51, -15], head: [0, 61, -21], wL: [-17, 34, -6], wR: [17, 34, -6],
+           aL: [-13, 48, 36], aR: [13, 48, 36], ePole: [22, -16, -10], kPole: [10, 30, 16], toe: [0, 10, 3] },
+      b: { pel: [0, 30, 0], chest: [0, 51, -15], head: [0, 61, -21], wL: [-17, 34, -6], wR: [17, 34, -6],
+           aL: [-13, 42, 29], aR: [13, 42, 29], ePole: [22, -16, -10], kPole: [18, 30, 22], toe: [0, 10, 3] } },
     'zancadas': { dur: 2.7, equip: 'db', muscle: 'thigh', props: [],
-      a: { pel: [0, 47, 0], chest: [0, 74, 1], head: [0, 86, 2], wL: [-18, 50, 2], wR: [18, 50, 2],
-           aL: [-8, 4, 27], aR: [8, 6, -29], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 10] },
-      b: { pel: [0, 35, 2], chest: [0, 62, 3], head: [0, 74, 4], wL: [-18, 38, 4], wR: [18, 38, 4],
-           aL: [-8, 4, 27], aR: [8, 6, -29], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 10] } },
-    'flexiones': { dur: 2.6, equip: 'none', muscle: 'chest', props: ['mat'],
-      a: { pel: [0, 20, 12], chest: [0, 31, -16], head: [0, 34, -29], wL: [-13, 4, -19], wR: [13, 4, -19],
-           aL: [-8, 6, 44], aR: [8, 6, 44], ePole: [20, -12, -24], kPole: [6, 10, 26], toe: [0, -5, -7] },
-      b: { pel: [0, 15, 12], chest: [0, 20, -16], head: [0, 23, -29], wL: [-13, 4, -19], wR: [13, 4, -19],
-           aL: [-8, 6, 44], aR: [8, 6, 44], ePole: [22, -10, -26], kPole: [6, 10, 26], toe: [0, -5, -7] } },
-    'puente': { dur: 2.6, equip: 'none', muscle: 'glute', props: ['mat'],
+      a: { pel: [0, 38, 0], chest: [0, 65, 1], head: [0, 77, 2], wL: [-18, 41, 2], wR: [18, 41, 2],
+           aL: [-8, 6, -26], aR: [8, 4, 24], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 8] },
+      b: { pel: [0, 30, 2], chest: [0, 57, 3], head: [0, 69, 4], wL: [-18, 33, 4], wR: [18, 33, 4],
+           aL: [-8, 6, -26], aR: [8, 4, 24], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 8] } },
+    'flexiones': { face: 'down', dur: 2.6, equip: 'none', muscle: 'chest', props: ['mat'],
+      a: { pel: [0, 19, 10], chest: [0, 30, -15], head: [0, 33, -28], wL: [-13, 4, -18], wR: [13, 4, -18],
+           aL: [-8, 6, 51], aR: [8, 6, 51], ePole: [20, -12, -24], kPole: [6, 10, 26], toe: [0, -5, -7] },
+      b: { pel: [0, 14, 10], chest: [0, 19, -15], head: [0, 22, -28], wL: [-13, 4, -18], wR: [13, 4, -18],
+           aL: [-8, 6, 51], aR: [8, 6, 51], ePole: [22, -10, -26], kPole: [6, 10, 26], toe: [0, -5, -7] } },
+    'puente': { face: 'up', dur: 2.6, equip: 'none', muscle: 'glute', props: ['mat'],
       a: { pel: [0, 11, 2], chest: [0, 10, -24], head: [0, 10, -38], wL: [-17, 5, -8], wR: [17, 5, -8],
            aL: [-12, 4, 30], aR: [12, 4, 30], ePole: [22, -8, -14], kPole: [8, 30, 10],
            kneL: [-12, 30, 17], kneR: [12, 30, 17], toe: [0, -3, 10] },
       b: { pel: [0, 30, 0], chest: [0, 12, -24], head: [0, 10, -38], wL: [-17, 5, -8], wR: [17, 5, -8],
            aL: [-12, 4, 30], aR: [12, 4, 30], ePole: [22, -8, -14], kPole: [8, 30, 10],
            kneL: [-12, 30, 17], kneR: [12, 30, 17], toe: [0, -3, 10] } },
-    'plancha': { dur: 3.2, equip: 'none', muscle: 'core', props: ['mat'],
-      a: { pel: [0, 21, 16], chest: [0, 24, -17], head: [0, 26, -31], wL: [-12, 4, -6], wR: [12, 4, -6],
-           aL: [-8, 7, 48], aR: [8, 7, 48], ePole: [10, -20, -10], kPole: [6, 10, 26],
-           elbL: [-12, 5, -20], elbR: [12, 5, -20], toe: [0, -5, -7] },
-      b: { pel: [0, 23, 16], chest: [0, 25, -17], head: [0, 27, -31], wL: [-12, 4, -6], wR: [12, 4, -6],
-           aL: [-8, 7, 48], aR: [8, 7, 48], ePole: [10, -20, -10], kPole: [6, 10, 26],
-           elbL: [-12, 5, -20], elbR: [12, 5, -20], toe: [0, -5, -7] } }
+    'plancha': { face: 'down', dur: 3.6, equip: 'none', muscle: 'core', props: ['mat'],
+      a: { pel: [0, 20, 8], chest: [0, 20, -20], head: [0, 19, -32], wL: [-11, 4, -32], wR: [11, 4, -32],
+           aL: [-7, 6, 43], aR: [7, 6, 43], ePole: [10, -20, -10], kPole: [6, 10, 26],
+           elbL: [-11, 4, -20], elbR: [11, 4, -20], kneL: [-7, 4, 24], kneR: [7, 4, 24], toe: [0, -4, -6] },
+      b: { pel: [0, 17.5, 8], chest: [0, 20, -20], head: [0, 19, -32], wL: [-11, 4, -32], wR: [11, 4, -32],
+           aL: [-7, 6, 48.5], aR: [7, 6, 48.5], ePole: [10, -20, -10], kPole: [6, 10, 26],
+           elbL: [-11, 4, -20], elbR: [11, 4, -20], kneL: [-7, 12, 28], kneR: [7, 12, 28], toe: [0, -4, -6] } }
   };
   POSES['press-hombro-casa'] = POSES['press-hombro'];
   POSES['peso-muerto-manc'] = Object.assign({}, POSES['peso-muerto-rumano'], { equip: 'db' });
@@ -382,25 +382,29 @@ function mannequin(ex, big, angle) {
       if (p === 'footplate') s += box(-22, 22, 4, 30, 40, 45, 'mq-machine');
       if (p === 'table') s += leg4(-34, 34, -34, -6, 60) + box(-36, 36, 60, 65, -36, -4, 'mq-table');
       if (p === 'legpress') {
-        s += box(-24, 24, 18, 24, -34, 6, 'mq-pad')               // asiento
-          + box(-24, 24, 24, 72, -40, -33, 'mq-pad')              // respaldo inclinado (aprox.)
-          + box(-30, 30, 34, 72, 40, 46, 'mq-machine')            // plataforma
-          + box(-34, -29, 0, 40, 34, 44, 'mq-prop-dark') + box(29, 34, 0, 40, 34, 44, 'mq-prop-dark');
+        s += box(-24, 24, 18, 24, -16, 10, 'mq-pad')              // asiento
+          + box(-24, 24, 24, 72, -24, -17, 'mq-pad')              // respaldo inclinado (aprox.)
+          + box(-30, 30, 34, 72, 38, 44, 'mq-machine')            // plataforma
+          + box(-34, -29, 0, 40, 32, 42, 'mq-prop-dark') + box(29, 34, 0, 40, 32, 42, 'mq-prop-dark');
       }
     });
     return s;
   }
 
   /* ---------- Equipamiento que sigue a las manos ---------- */
-  function dumbbell(get, far) {
+  function dumbbell(get, far, small) {
     const c = FR.map((F) => proj(get(F)));
     // animateTransform type=translate exige valores «x y», no translate(...)
     const vals = c.map((q) => f1(q[0]) + ' ' + f1(q[1]));
     const shape = angle === 'lado'
       ? '<rect class="mq-weight" x="-3.4" y="-7" width="6.8" height="14" rx="2"/><circle class="mq-dbhub" r="2"/>'
-      : '<line class="mq-dbbar" x1="-8" y1="0" x2="8" y2="0"/>'
-        + '<rect class="mq-weight" x="-11" y="-6" width="4.6" height="12" rx="1.8"/>'
-        + '<rect class="mq-weight" x="6.4" y="-6" width="4.6" height="12" rx="1.8"/>';
+      : small
+        ? '<line class="mq-dbbar" x1="-6" y1="0" x2="6" y2="0"/>'
+          + '<rect class="mq-weight" x="-8" y="-3.4" width="3.4" height="6.8" rx="1.4"/>'
+          + '<rect class="mq-weight" x="4.6" y="-3.4" width="3.4" height="6.8" rx="1.4"/>'
+        : '<line class="mq-dbbar" x1="-8" y1="0" x2="8" y2="0"/>'
+          + '<rect class="mq-weight" x="-11" y="-6" width="4.6" height="12" rx="1.8"/>'
+          + '<rect class="mq-weight" x="6.4" y="-6" width="4.6" height="12" rx="1.8"/>';
     return '<g class="' + (far ? 'mq-db-far' : 'mq-db-near') + '" transform="translate(' + vals[0] + ')">' + shape
       + '<animateTransform attributeName="transform" type="translate" dur="' + dur
       + '" repeatCount="indefinite" calcMode="spline" keyTimes="0;.125;.25;.375;.5;.625;.75;.875;1"'
@@ -409,7 +413,7 @@ function mannequin(ex, big, angle) {
   }
   function equipSvg() {
     const e = spec.equip;
-    const edz = angle === 'lado' ? 5.2 : 0;
+    const edz = angle === 'lado' ? 2.6 : 0;
     if (e === 'db') return dumbbell((F) => V.add(F.wrL, [0, 0, -edz]), true) + dumbbell((F) => V.add(F.wrR, [0, 0, edz]));
     if (e === 'dbR') return dumbbell((F) => V.add(F.wrR, [0, 0, edz]));
     if (e === 'goblet') return dumbbell((F) => V.lerp(F.wrL, F.wrR, 0.5));
@@ -422,10 +426,11 @@ function mannequin(ex, big, angle) {
       if (spec.cable) s += seg(() => spec.cable, mid, 'mq-cable', 2.2);
       s += seg(endL, endR, 'mq-dbbar', 3.4);
       if (angle === 'lado') {
-        s += dot((F) => [18, mid(F)[1], mid(F)[2] + edz], 'mq-weight', e === 'handle' ? 3.2 : 6.4)
-          + dot((F) => [18, mid(F)[1], mid(F)[2] + edz], 'mq-dbhub', 2.2);
+        const dzBar = e === 'barback' ? -6 : edz;
+        s += dot((F) => [18, mid(F)[1], mid(F)[2] + dzBar], 'mq-weight', e === 'handle' ? 3.2 : 6.4)
+          + dot((F) => [18, mid(F)[1], mid(F)[2] + dzBar], 'mq-dbhub', 2.2);
       } else {
-        s += dumbbell(endL, true) + dumbbell(endR);
+        s += dumbbell(endL, true, e === 'handle') + dumbbell(endR, false, e === 'handle');
       }
       return s;
     }
@@ -438,7 +443,7 @@ function mannequin(ex, big, angle) {
     const hip = 'hip' + side, kn = 'kn' + side, an = 'an' + side, toe = 'toe' + side;
     const far = side === 'L' ? ' mq-far2' : '';
     // Separación visual de extremidades en perfil (no cambia la postura)
-    const dz = angle === 'lado' ? (side === 'R' ? 5.2 : -5.2) : 0;
+    const dz = angle === 'lado' ? (side === 'R' ? 2.6 : -2.6) : 0;
     const J = (k) => (F) => V.add(F[k], [0, 0, dz]);
     let s = '';
     s += seg(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
@@ -473,11 +478,13 @@ function mannequin(ex, big, angle) {
       s += seg((F) => V.add(F.head, V.mul(back(F), 6)),
                (F) => V.add(V.add(F.head, V.mul(back(F), 13)), [0, -7, 0]), 'mq-hairline', 5.5);
     }
-    s += dot((F) => V.add(F.head, V.mul(back(F), 2.5)), 'mq-hair', 6.9);
-    s += dot((F) => F.head, 'mq-head', 6.7);
+    s += dot((F) => V.add(F.head, V.mul(back(F), 2.5)), 'mq-hair', 6.1);
+    s += dot((F) => F.head, 'mq-head', 5.9);
     if (angle === 'lado') {
-      s += dot((F) => V.add(F.head, [0, 1, 4.6]), 'mq-eye', 1.25);
-    } else if (angle === 'frente') {
+      const eyeOff = spec.face === 'down' ? [0, -4.2, 0.8]
+        : spec.face === 'up' ? [0, 4.2, -0.8] : [0, 1, 4.0];
+      s += dot((F) => V.add(F.head, eyeOff), 'mq-eye', 1.25);
+    } else if (angle === 'frente' && !spec.face) {
       s += dot((F) => V.add(F.head, [-3, 1, 0]), 'mq-eye', 1.25)
          + dot((F) => V.add(F.head, [3, 1, 0]), 'mq-eye', 1.25);
     }
