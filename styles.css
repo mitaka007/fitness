@@ -284,3 +284,37 @@ svg.chart{width:100%; height:140px; background:var(--surface2); border-radius:12
 .mq-prop-front{fill:#a9adb4}
 .mq-cable{stroke:#8a8e96;stroke-linecap:round;fill:none}
 .mq-dbhub{fill:#9a9ea6}
+
+/* Maniquí v8: carga verde oscuro (rosa oscuro en femenino) y cuerpo
+   todo en negro de frente y de arriba; el gris del lado lejano solo
+   se mantiene en la vista de lado, para distinguir profundidad. */
+.mannequin .mq-weight{fill:#0d5c3f}
+.mannequin .mq-dbbar{stroke:#0d5c3f}
+.mannequin .mq-dbhub{fill:#2e7d5f}
+.mannequin .mq-weights{fill:#0d5c3f}
+.mannequin.mq-female .mq-weight{fill:#8f2d52}
+.mannequin.mq-female .mq-dbbar{stroke:#8f2d52}
+.mannequin.mq-female .mq-dbhub{fill:#b05275}
+.mannequin.mq-female .mq-weights{fill:#8f2d52}
+/* De lado, la carga lejana en tono apagado del mismo color */
+.mannequin.mq-angle-lado .mq-db-far .mq-weight{fill:#5d8577}
+.mannequin.mq-angle-lado .mq-db-far .mq-dbbar{stroke:#7d9a8e}
+.mannequin.mq-angle-lado .mq-db-far .mq-dbhub{fill:#93ada2}
+.mannequin.mq-angle-lado.mq-female .mq-db-far .mq-weight{fill:#b07a8d}
+.mannequin.mq-angle-lado.mq-female .mq-db-far .mq-dbbar{stroke:#bb93a2}
+.mannequin.mq-angle-lado.mq-female .mq-db-far .mq-dbhub{fill:#c8a3b0}
+/* De frente y de arriba: ambas mitades del cuerpo en negro, sin gris */
+.mannequin.mq-angle-frente .mq-skin.mq-far2,
+.mannequin.mq-angle-arriba .mq-skin.mq-far2{stroke:#2b2b30}
+.mannequin.mq-angle-frente .mq-sleeve.mq-far2,
+.mannequin.mq-angle-arriba .mq-sleeve.mq-far2{stroke:#3a3a40}
+.mannequin.mq-angle-frente .mq-sleeve-top.mq-far2,
+.mannequin.mq-angle-arriba .mq-sleeve-top.mq-far2{stroke:#b98a94}
+.mannequin.mq-angle-frente .mq-shortsline.mq-far2,
+.mannequin.mq-angle-arriba .mq-shortsline.mq-far2{stroke:#26262b}
+.mannequin.mq-angle-frente .mq-shoeline.mq-far2,
+.mannequin.mq-angle-arriba .mq-shoeline.mq-far2{stroke:#17171a}
+.mannequin.mq-angle-frente .mq-hand.mq-far2,
+.mannequin.mq-angle-arriba .mq-hand.mq-far2,
+.mannequin.mq-angle-frente .mq-joint2.mq-far2,
+.mannequin.mq-angle-arriba .mq-joint2.mq-far2{fill:#d8d5d0;stroke:#2b2b30}

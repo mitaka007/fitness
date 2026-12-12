@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 7.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 8.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 7';
+const APP_VERSION = 'Versión 8';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -133,8 +133,9 @@ function progressionAdvice(ex) {
    vistas (frente, lado, arriba) son proyecciones de la MISMA
    postura, con sus apoyos: banco/camilla, silla, esterilla, asiento,
    mesa, plataforma y polea. La animación interpola entre fotogramas
-   clave muestreados (ida y vuelta en bucle). En naranja, el músculo
-   principal en tono suave; lado cercano en negro y lado lejano en gris.
+   clave muestreados (ida y vuelta en bucle). Músculo principal en tono suave; de lado, lado cercano en negro
+   y lejano en gris; de frente y de arriba, todo el cuerpo en negro.
+   Carga en verde oscuro (rosa oscuro en la versión femenina).
    Pausar usa svg.pauseAnimations(). */
 function mannequin(ex, big, angle) {
   const female = S.profile && S.profile.sex === 'mujer';
@@ -466,7 +467,7 @@ function mannequin(ex, big, angle) {
     + seg((F) => F.hipL, (F) => F.hipR, 'mq-shortsline', 11);
   const body = propsSvg() + shadow + limb('L') + torso + muscleSvg() + headSvg() + limb('R') + equipSvg();
   const angleLabel = angle === 'arriba' ? 'desde arriba' : angle === 'frente' ? 'de frente' : 'de lado';
-  return '<svg class="mannequin mq-' + ex.type + ' mq-angle-' + angle + (big ? ' big' : '')
+  return '<svg class="mannequin mq-' + ex.type + ' mq-angle-' + angle + (female ? ' mq-female' : ' mq-male') + (big ? ' big' : '')
     + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado ' + angleLabel + ': ' + esc(ex.name) + '">'
     + backdrop + body + '</svg>';
 }
