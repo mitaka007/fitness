@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 8.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 9.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 8';
+const APP_VERSION = 'Versión 9';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -60,9 +60,9 @@ function toast(msg) {
    Pesos conservadores para empezar, nunca el máximo. */
 const EXERCISES = {
   gimnasio: [
-    {id:'press-banca', name:'Press de banca con barra', muscle:'Pecho, hombros y tríceps', type:'push', sets:3, reps:'8-12', rest:90, factor:0.45, unit:'total', how:'Túmbate en el banco, baja la barra al pecho con control y empuja hacia arriba sin rebotar.'},
+    {id:'press-banca', name:'Press de banca con barra', muscle:'Pecho, hombros y tríceps', type:'push', sets:3, reps:'8-12', rest:90, factor:0.45, unit:'total', how:'Túmbate en el banco con los pies firmes en el suelo, baja la barra a la parte media del pecho con control y empuja hacia arriba sin rebotar. Usa los seguros del rack o pide ayuda.'},
     {id:'jalon', name:'Jalón al pecho en polea', muscle:'Espalda y bíceps', type:'pull', sets:3, reps:'10-12', rest:75, factor:0.40, unit:'total', how:'Siéntate, agarra la barra ancha y tira hacia la parte alta del pecho juntando los omóplatos.'},
-    {id:'sentadilla', name:'Sentadilla con barra o en multipower', muscle:'Piernas y glúteos', type:'squat', sets:3, reps:'8-10', rest:120, factor:0.55, unit:'total', how:'Pies a la anchura de los hombros, baja como si te sentaras y sube empujando con todo el pie.'},
+    {id:'sentadilla', name:'Sentadilla con barra o en multipower', muscle:'Piernas y glúteos', type:'squat', sets:3, reps:'8-10', rest:120, factor:0.55, unit:'total', how:'Pies a la anchura de los hombros, baja como si te sentaras solo hasta donde mantengas la espalda recta y los talones en el suelo, y sube empujando con todo el pie.'},
     {id:'peso-muerto-rumano', name:'Peso muerto rumano con barra', muscle:'Femoral, glúteos y espalda baja', type:'hinge', sets:3, reps:'8-10', rest:120, factor:0.55, unit:'total', how:'Cadera hacia atrás con la espalda recta y la barra pegada a las piernas; nota el estiramiento trasero.'},
     {id:'press-hombro', name:'Press de hombros con mancuernas', muscle:'Hombros', type:'push', sets:3, reps:'8-12', rest:75, factor:0.14, unit:'mancuerna', how:'Sentado o de pie, empuja las mancuernas hacia arriba sin arquear la espalda.'},
     {id:'remo-maquina', name:'Remo en máquina o polea baja', muscle:'Espalda', type:'pull', sets:3, reps:'10-12', rest:75, factor:0.40, unit:'total', how:'Tira del agarre hacia el abdomen con el pecho abierto y sin balancearte.'},
@@ -89,6 +89,35 @@ const EXERCISES = {
     {id:'plancha-sin', name:'Plancha abdominal', muscle:'Abdomen y zona media', type:'core', sets:3, reps:'20-40 seg', rest:60, factor:0, unit:'corporal', how:'Antebrazos en el suelo y cuerpo en línea recta, sin hundir la cadera.'}
   ]
 };
+/* Claves técnicas cortas por ejercicio (seguridad para principiantes).
+   Los ejercicios repetidos entre listas comparten claves. */
+const TECH_CUES = {
+  'press-banca': ['Omóplatos juntos y pegados al banco; pies firmes en el suelo.', 'La barra baja a la parte media del pecho, nunca al cuello.', 'Codos a unos 45–60° del tronco, no abiertos en cruz.', 'Sin rebotar; si entrenas solo, usa los seguros del rack.'],
+  'press-suelo': ['Espalda y cabeza apoyadas en el suelo todo el tiempo.', 'Codos a unos 45–60° del tronco, no abiertos en cruz.', 'Baja hasta tocar suave con los codos, sin golpear.', 'Muñecas rectas, mancuernas sobre el pecho.'],
+  'press-hombro': ['Abdomen y glúteos apretados: no arquees la zona lumbar.', 'Empieza a la altura de los hombros, codos algo adelantados.', 'Sube sin encoger los hombros hacia las orejas.', 'Si te duele el hombro, reduce el peso o el recorrido.'],
+  'jalon': ['La barra va a la parte alta del pecho, nunca tras la nuca.', 'Pecho abierto y tronco casi vertical, sin balancearte.', 'Tira con los codos hacia abajo y junta los omóplatos.', 'Sube despacio sin dejar que el peso te levante del asiento.'],
+  'remo-maquina': ['Espalda recta y pecho abierto; no redondees al estirar.', 'Tira hacia el abdomen juntando los omóplatos.', 'Rodillas algo flexionadas, pies bien apoyados.', 'Sin balancear el tronco para mover el peso.'],
+  'remo-mancuerna': ['Espalda plana, en línea con la cabeza; mira al suelo.', 'Rodilla y mano bien apoyadas en una silla firme.', 'Tira de la mancuerna hacia la cadera, codo pegado al cuerpo.', 'No gires el tronco al subir el peso.'],
+  'remo-mesa': ['Comprueba antes que la mesa es sólida y no se mueve ni se vuelca.', 'Cuerpo en línea recta, sin hundir ni levantar la cadera.', 'Tira del pecho hacia el borde juntando los omóplatos.', 'Cuanto más vertical estés, más fácil; empieza así.'],
+  'curl-biceps': ['Codos pegados a los costados, sin adelantarlos.', 'Tronco quieto: nada de balancearte para subir el peso.', 'Muñecas rectas y bajada lenta y controlada.', 'No bloquees del todo el codo abajo si te molesta.'],
+  'sentadilla': ['Rodillas en línea con los pies, sin que se metan hacia dentro.', 'Talones siempre en el suelo; empuja con todo el pie.', 'Espalda recta y pecho abierto; baja solo hasta donde controles.', 'Usa los seguros del rack y empieza con poco peso.'],
+  'sentadilla-goblet': ['Mancuerna pegada al pecho y codos apuntando abajo.', 'Rodillas en línea con los pies, sin meterse hacia dentro.', 'Talones en el suelo y espalda recta.', 'Baja solo hasta donde mantengas la postura.'],
+  'sentadilla-silla': ['Silla firme contra la pared para que no se deslice.', 'Rodillas en línea con los pies y talones en el suelo.', 'Toca la silla con los glúteos sin desplomarte.', 'Empuja con todo el pie para subir, sin tirar de rodillas.'],
+  'peso-muerto-rumano': ['Espalda recta todo el tiempo; si se redondea, has bajado demasiado.', 'Cadera hacia atrás, rodillas solo algo flexionadas.', 'La carga pegada a las piernas; cabeza en línea con la espalda.', 'Baja hasta notar el estiramiento trasero, sin forzar.'],
+  'prensa': ['Espalda y glúteos pegados al respaldo; no redondees abajo.', 'Rodillas en línea con los pies, sin meterse hacia dentro.', 'No bloquees las rodillas al estirar del todo.', 'Pies completos en la plataforma, sin levantar talones.'],
+  'zancadas': ['Tronco recto y mirada al frente.', 'Rodilla delantera en línea con el pie, sin meterse hacia dentro.', 'Baja recto, sin que la rodilla trasera golpee el suelo.', 'Empuja con el pie delantero completo para volver.'],
+  'flexiones': ['Cuerpo en línea recta de la cabeza a los talones.', 'Manos bajo los hombros; codos a unos 45° del tronco.', 'Cuello neutro: mira al suelo, un poco por delante.', 'Si pierdes la línea, apoya las rodillas o sube las manos a una mesa.'],
+  'puente': ['Empuja con los talones y aprieta los glúteos arriba.', 'No arquees la zona lumbar al final del movimiento.', 'Rodillas en línea con los pies, sin abrirse ni cerrarse.', 'Baja despacio, vértebra a vértebra no hace falta: con control.'],
+  'plancha': ['Cuerpo en línea recta, sin hundir ni levantar la cadera.', 'Codos bajo los hombros y cuello neutro, mirando al suelo.', 'Abdomen y glúteos apretados, respirando con normalidad.', 'Para en cuanto pierdas la postura, aunque no cumplas el tiempo.']
+};
+TECH_CUES['press-hombro-casa'] = TECH_CUES['press-hombro'];
+TECH_CUES['peso-muerto-manc'] = TECH_CUES['peso-muerto-rumano'];
+TECH_CUES['curl-casa'] = TECH_CUES['curl-biceps'];
+TECH_CUES['zancada-sin'] = TECH_CUES['zancadas'];
+TECH_CUES['plancha-casa'] = TECH_CUES['plancha'];
+TECH_CUES['plancha-sin'] = TECH_CUES['plancha'];
+const STOP_WARNING = 'Para el ejercicio si notas dolor agudo o articular, mareo, falta de aire, palpitaciones o dolor en el pecho. El cansancio muscular es normal; el dolor no.';
+const SAFETY_LEGAL = 'Aviso de seguridad: esta app es orientativa y no sustituye a un profesional sanitario ni a un entrenador personal. No es un producto sanitario: no diagnostica, no trata y no previene enfermedades. Antes de empezar, consulta a tu médico si tienes alguna enfermedad, lesión, dolor, estás embarazada o tomas medicación. El maniquí es un esquema simplificado, no un vídeo real: si una postura te duele o no la entiendes, no la fuerces y pide consejo profesional. Entrenas bajo tu propia responsabilidad, con pesos prudentes y progresión gradual.';
 const SPLITS = {
   2: [['Día A — Cuerpo completo', [0,1,2,7]], ['Día B — Cuerpo completo', [3,4,5,8]]],
   3: [['Día A — Empuje y pierna', [0,2,4,8]], ['Día B — Tirón y glúteo', [1,3,5,7]], ['Día C — Cuerpo completo', [0,1,2,3]]],
@@ -182,25 +211,25 @@ function mannequin(ex, big, angle) {
   }, extra || {});
   const POSES = {
     'press-banca': { dur: 2.6, equip: 'bar', muscle: 'chest', props: ['bench', 'rack'],
-      a: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-18, 73, -21], wR: [18, 73, -21],
-           aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [26, -16, -8], kPole: [8, 18, 30], toe: [0, -3, 10] },
-      b: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-19, 50, -19], wR: [19, 50, -19],
-           aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [28, -18, -16], kPole: [8, 18, 30], toe: [0, -3, 10] } },
+      a: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-18, 73, -19], wR: [18, 73, -19],
+           aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [20, -16, -8], kPole: [8, 18, 30], toe: [0, -3, 10] },
+      b: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-17, 50, -14], wR: [17, 50, -14],
+           aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [20, -18, -16], kPole: [8, 18, 30], toe: [0, -3, 10] } },
     'press-suelo': { dur: 2.6, equip: 'db', muscle: 'chest', props: ['mat'],
       a: { pel: [0, 8, 4], chest: [0, 9, -22], head: [0, 10, -36], wL: [-17, 41, -21], wR: [17, 41, -21],
            aL: [-14, 4, 28], aR: [14, 4, 28], ePole: [26, -16, -8], kPole: [8, 20, 26], toe: [0, -3, 10] },
-      b: { pel: [0, 8, 4], chest: [0, 9, -22], head: [0, 10, -36], wL: [-18, 19, -18], wR: [18, 19, -18],
-           aL: [-14, 4, 28], aR: [14, 4, 28], ePole: [28, -20, -14], kPole: [8, 20, 26], toe: [0, -3, 10] } },
+      b: { pel: [0, 8, 4], chest: [0, 9, -22], head: [0, 10, -36], wL: [-17, 19, -17], wR: [17, 19, -17],
+           aL: [-14, 4, 28], aR: [14, 4, 28], ePole: [21, -20, -14], kPole: [8, 20, 26], toe: [0, -3, 10] } },
     'press-hombro': { dur: 2.4, equip: 'db', muscle: 'shoulder', props: [],
-      a: stand({ wL: [-19, 78, 4], wR: [19, 78, 4], ePole: [28, -20, 2] }),
-      b: stand({ wL: [-15, 103, 2], wR: [15, 103, 2], ePole: [28, -6, -4] }) },
+      a: stand({ wL: [-20, 75, 5], wR: [20, 75, 5], ePole: [24, -20, 8] }),
+      b: stand({ wL: [-14, 102, 2], wR: [14, 102, 2], ePole: [24, -6, -4] }) },
     'jalon': { dur: 2.6, equip: 'bar', cable: [0, 92, -27], muscle: 'back', props: ['latseat', 'tower'],
       a: { pel: [0, 33, 0], chest: [0, 60, 0], head: [0, 72, 1], wL: [-27, 85, -3], wR: [27, 85, -3],
            aL: [-13, 4, 24], aR: [13, 4, 24], ePole: [30, -4, -18], kPole: [8, 16, 34], toe: [0, -3, 10] },
-      b: { pel: [0, 33, 0], chest: [0, 60, 2], head: [0, 72, 3], wL: [-24, 63, 9], wR: [24, 63, 9],
-           aL: [-13, 4, 24], aR: [13, 4, 24], ePole: [30, -22, -16], kPole: [8, 16, 34], toe: [0, -3, 10] } },
+      b: { pel: [0, 33, 0], chest: [0, 60, 2], head: [0, 72, 3], wL: [-21, 58, 10], wR: [21, 58, 10],
+           aL: [-13, 4, 24], aR: [13, 4, 24], ePole: [24, -24, -16], kPole: [8, 16, 34], toe: [0, -3, 10] } },
     'remo-maquina': { dur: 2.5, equip: 'handle', cable: [0, 40, 47], muscle: 'back', props: ['rowseat', 'footplate'],
-      a: { pel: [0, 31, -2], chest: [0, 58, 3], head: [0, 70, 5], wL: [-7, 47, 33], wR: [7, 47, 33],
+      a: { pel: [0, 31, -2], chest: [0, 58, 1], head: [0, 70, 3], wL: [-7, 47, 33], wR: [7, 47, 33],
            aL: [-12, 14, 39], aR: [12, 14, 39], ePole: [24, -18, -6], kPole: [8, 24, 30], toe: [0, 9, 2] },
       b: { pel: [0, 31, -2], chest: [0, 58, 0], head: [0, 70, 2], wL: [-13, 44, 10], wR: [13, 44, 10],
            aL: [-12, 14, 39], aR: [12, 14, 39], ePole: [28, -16, -22], kPole: [8, 24, 30], toe: [0, 9, 2] } },
@@ -221,11 +250,11 @@ function mannequin(ex, big, angle) {
       b: stand({ wL: [-18, 69, 13], wR: [18, 69, 13], ePole: [10, -22, -20] }) },
     'sentadilla': { dur: 2.8, equip: 'barback', muscle: 'thigh', props: ['rack'],
       a: stand({ wL: [-25, 70, -5], wR: [25, 70, -5], aL: [-14, 4, 2], aR: [14, 4, 2], ePole: [22, -24, -16] }),
-      b: { pel: [0, 31, -11], chest: [0, 55, 5], head: [0, 67, 10], wL: [-25, 52, 0], wR: [25, 52, 0],
+      b: { pel: [0, 34, -11], chest: [0, 57, 5], head: [0, 69, 10], wL: [-25, 54, 0], wR: [25, 54, 0],
            aL: [-14, 4, 2], aR: [14, 4, 2], ePole: [22, -24, -16], kPole: [16, 6, 38], toe: [0, -3, 10] } },
     'sentadilla-goblet': { dur: 2.8, equip: 'goblet', muscle: 'thigh', props: [],
       a: stand({ wL: [-5, 63, 13], wR: [5, 63, 13], aL: [-14, 4, 2], aR: [14, 4, 2], ePole: [18, -26, 4] }),
-      b: { pel: [0, 31, -11], chest: [0, 55, 5], head: [0, 67, 10], wL: [-5, 46, 17], wR: [5, 46, 17],
+      b: { pel: [0, 34, -11], chest: [0, 57, 5], head: [0, 69, 10], wL: [-5, 48, 17], wR: [5, 48, 17],
            aL: [-14, 4, 2], aR: [14, 4, 2], ePole: [18, -26, 4], kPole: [16, 6, 38], toe: [0, -3, 10] } },
     'sentadilla-silla': { dur: 2.8, equip: 'none', muscle: 'thigh', props: ['chair'],
       a: stand({ wL: [-16, 58, 16], wR: [16, 58, 16], aL: [-13, 4, 8], aR: [13, 4, 8], ePole: [20, -22, -8] }),
@@ -233,28 +262,28 @@ function mannequin(ex, big, angle) {
            aL: [-13, 4, 8], aR: [13, 4, 8], ePole: [20, -22, -8], kPole: [14, 8, 38], toe: [0, -3, 10] } },
     'peso-muerto-rumano': { dur: 2.9, equip: 'bar', muscle: 'ham', props: [],
       a: stand({ wL: [-17, 47, 11], wR: [17, 47, 11], ePole: [16, -18, -16] }),
-      b: { pel: [0, 49, -15], chest: [0, 63, 11], head: [0, 68, 24], wL: [-17, 27, 15], wR: [17, 27, 15],
+      b: { pel: [0, 49, -15], chest: [0, 63, 11], head: [0, 65, 23], wL: [-17, 30, 11], wR: [17, 30, 11],
            aL: [-11, 4, 0], aR: [11, 4, 0], ePole: [16, -18, -16], kPole: [6, 2, 34], toe: [0, -3, 10] } },
     'prensa': { dur: 2.7, equip: 'none', muscle: 'thigh', props: ['legpress'],
       a: { pel: [0, 30, -10], chest: [0, 51, -25], head: [0, 61, -31], wL: [-17, 34, -16], wR: [17, 34, -16],
-           aL: [-13, 52, 38], aR: [13, 52, 38], ePole: [22, -16, -10], kPole: [10, 30, 16], toe: [0, 10, 2] },
+           aL: [-13, 50, 34], aR: [13, 50, 34], ePole: [22, -16, -10], kPole: [10, 30, 16], toe: [0, 10, 2] },
       b: { pel: [0, 30, -10], chest: [0, 51, -25], head: [0, 61, -31], wL: [-17, 34, -16], wR: [17, 34, -16],
-           aL: [-13, 42, 24], aR: [13, 42, 24], ePole: [22, -16, -10], kPole: [18, 30, 22], toe: [0, 10, 2] } },
+           aL: [-13, 44, 27], aR: [13, 44, 27], ePole: [22, -16, -10], kPole: [18, 30, 22], toe: [0, 10, 2] } },
     'zancadas': { dur: 2.7, equip: 'db', muscle: 'thigh', props: [],
       a: { pel: [0, 47, 0], chest: [0, 74, 1], head: [0, 86, 2], wL: [-18, 50, 2], wR: [18, 50, 2],
            aL: [-8, 4, 27], aR: [8, 6, -29], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 10] },
-      b: { pel: [0, 33, 2], chest: [0, 60, 3], head: [0, 72, 4], wL: [-18, 36, 4], wR: [18, 36, 4],
+      b: { pel: [0, 35, 2], chest: [0, 62, 3], head: [0, 74, 4], wL: [-18, 38, 4], wR: [18, 38, 4],
            aL: [-8, 4, 27], aR: [8, 6, -29], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 10] } },
     'flexiones': { dur: 2.6, equip: 'none', muscle: 'chest', props: ['mat'],
-      a: { pel: [0, 39, 14], chest: [0, 49, -16], head: [0, 52, -30], wL: [-15, 4, -19], wR: [15, 4, -19],
-           aL: [-8, 7, 48], aR: [8, 7, 48], ePole: [28, -12, -22], kPole: [6, 10, 26], toe: [0, -5, -7] },
-      b: { pel: [0, 29, 14], chest: [0, 35, -16], head: [0, 38, -30], wL: [-15, 4, -19], wR: [15, 4, -19],
-           aL: [-8, 7, 48], aR: [8, 7, 48], ePole: [30, -10, -26], kPole: [6, 10, 26], toe: [0, -5, -7] } },
+      a: { pel: [0, 20, 12], chest: [0, 31, -16], head: [0, 34, -29], wL: [-13, 4, -19], wR: [13, 4, -19],
+           aL: [-8, 6, 44], aR: [8, 6, 44], ePole: [20, -12, -24], kPole: [6, 10, 26], toe: [0, -5, -7] },
+      b: { pel: [0, 15, 12], chest: [0, 20, -16], head: [0, 23, -29], wL: [-13, 4, -19], wR: [13, 4, -19],
+           aL: [-8, 6, 44], aR: [8, 6, 44], ePole: [22, -10, -26], kPole: [6, 10, 26], toe: [0, -5, -7] } },
     'puente': { dur: 2.6, equip: 'none', muscle: 'glute', props: ['mat'],
       a: { pel: [0, 11, 2], chest: [0, 10, -24], head: [0, 10, -38], wL: [-17, 5, -8], wR: [17, 5, -8],
            aL: [-12, 4, 30], aR: [12, 4, 30], ePole: [22, -8, -14], kPole: [8, 30, 10],
            kneL: [-12, 30, 17], kneR: [12, 30, 17], toe: [0, -3, 10] },
-      b: { pel: [0, 32, 0], chest: [0, 12, -24], head: [0, 10, -38], wL: [-17, 5, -8], wR: [17, 5, -8],
+      b: { pel: [0, 30, 0], chest: [0, 12, -24], head: [0, 10, -38], wL: [-17, 5, -8], wR: [17, 5, -8],
            aL: [-12, 4, 30], aR: [12, 4, 30], ePole: [22, -8, -14], kPole: [8, 30, 10],
            kneL: [-12, 30, 17], kneR: [12, 30, 17], toe: [0, -3, 10] } },
     'plancha': { dur: 3.2, equip: 'none', muscle: 'core', props: ['mat'],
@@ -701,7 +730,8 @@ function trainingView() {
       + d.exercises.map((e) => exerciseRow(e)).join('')
       + '<button class="btn btn-primary btn-block" data-session="' + i + '" type="button">Empezar sesión guiada (series, descanso y kg)</button></div>';
   });
-  h += '<div class="card amber"><strong>Seguridad:</strong> calienta 5 minutos caminando o con movilidad. Si un ejercicio duele (dolor articular, no cansancio muscular), para y sustitúyelo. Con lesiones o enfermedades, consulta antes con un profesional.</div>';
+  h += '<div class="card amber"><strong>Seguridad:</strong> calienta 5 minutos caminando o con movilidad. Si un ejercicio duele (dolor articular, no cansancio muscular), para y sustitúyelo. ' + esc(STOP_WARNING) + '</div>';
+  h += '<div class="card"><p class="muted small">' + esc(SAFETY_LEGAL) + '</p></div>';
   return h;
 }
 function findExercise(id) {
@@ -732,6 +762,9 @@ function exerciseModal(id, onClose) {
     + (w ? '<p style="font-size:1.15rem"><strong>Peso para empezar: ' + w.lo + '–' + w.hi + ' kg</strong> ' + w.unit + '</p>'
          : '<p style="font-size:1.15rem"><strong>Con tu peso corporal</strong></p>')
     + '<p>' + esc(e.how) + '</p>'
+    + '<div class="tech-cues"><strong>Claves de técnica</strong><ul>'
+    + (TECH_CUES[e.id] || []).map((c) => '<li>' + esc(c) + '</li>').join('') + '</ul></div>'
+    + '<p class="safety-note">⚠️ ' + esc(STOP_WARNING) + '</p>'
     + (adv ? '<p class="muted">' + esc(adv) + '</p>' : '')
     + '<button class="btn btn-block btn-big" id="mqClose2" type="button">Cerrar</button>', 'exercise-modal');
   const draw = () => {
@@ -1365,6 +1398,7 @@ function openHelp() {
     + sec('10. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web aún no se conecta por Bluetooth: apunta los datos a mano hasta la versión Android nativa.')
     + sec('11. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
     + sec('12. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
+    + sec('13. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
     + '<p class="muted small">Esta app orienta sobre hábitos saludables; no diagnostica ni sustituye a tu médico.</p>'
     + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong> · ' + APP_VERSION + '</p>'
     + '<button class="btn btn-primary btn-block" id="helpClose" type="button">Cerrar ayuda</button>');
