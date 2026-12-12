@@ -322,6 +322,6 @@ svg.chart{width:100%; height:140px; background:var(--surface2); border-radius:12
 .safety-note{background:#fdf3e3;border:1px solid #e8c98a;color:#6b4e12;border-radius:14px;padding:10px 14px}
 body.female .safety-note{background:#fdeef4;border-color:#e5a9c4;color:#6d1030}
 
-/* v11: contorno fino y claro de extremidades/torso para que no se
-   mezclen con el resto del cuerpo negro cuando se solapan */
-.mq-limb-outline{stroke:#f4f4f1;stroke-linecap:round;stroke-linejoin:round;fill:none}
+/* v12: contorno solo donde hace falta (brazos y piernas negros que
+   se solapan), muy fino y gris oscuro, sin efecto robot */
+.mq-limb-outline{stroke:#62666d;stroke-linecap:round;stroke-linejoin:round;fill:none}

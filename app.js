@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 11.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 12.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 11';
+const APP_VERSION = 'Versión 12';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -337,14 +337,11 @@ function mannequin(ex, big, angle) {
   };
   const segPart = (getA, getB, from, to, cls, w) => seg(
     (F) => V.lerp(getA(F), getB(F), from), (F) => V.lerp(getA(F), getB(F), to), cls, w);
-  /* Contorno fino y claro bajo cada extremidad: cuando un brazo o una
-     pierna negra se solapa con el torso u otra parte negra, el trazo
-     claro (1 unidad por lado) los separa y se aprecia el movimiento.
-     Contra el fondo claro apenas se nota. */
+  /* Contorno solo donde hace falta: bajo brazos y piernas negros que
+     se solapan con el torso u otra parte negra. Muy fino (0,45 por
+     lado) y gris oscuro, para separar sin efecto robot. */
   const segO = (getA, getB, cls, w) =>
-    seg(getA, getB, 'mq-limb-outline', w + 2) + seg(getA, getB, cls, w);
-  const segPartO = (getA, getB, from, to, cls, w) => segO(
-    (F) => V.lerp(getA(F), getB(F), from), (F) => V.lerp(getA(F), getB(F), to), cls, w);
+    seg(getA, getB, 'mq-limb-outline', w + 0.9) + seg(getA, getB, cls, w);
   const dot = (get, cls, r) => {
     const c = FR.map((F) => proj(get(F)));
     return '<circle class="' + cls + '" r="' + r + '" cx="' + f1(c[0][0]) + '" cy="' + f1(c[0][1]) + '">'
@@ -446,28 +443,33 @@ function mannequin(ex, big, angle) {
   }
 
   /* ---------- Cuerpo ---------- */
-  function limb(side) { // side: 'L' lejos, 'R' cerca
+  function limb(side, skinOnly) { // side: 'L' lejos, 'R' cerca
     const sh = 'sh' + side, el = 'el' + side, wr = 'wr' + side;
     const hip = 'hip' + side, kn = 'kn' + side, an = 'an' + side, toe = 'toe' + side;
     const far = side === 'L' ? ' mq-far2' : '';
     // Separación visual de extremidades en perfil (no cambia la postura)
     const dz = angle === 'lado' ? (side === 'R' ? 2.6 : -2.6) : 0;
     const J = (k) => (F) => V.add(F[k], [0, 0, dz]);
+    // Contorno solo en extremidades negras: de frente/arriba ambas,
+    // de lado solo la cercana (la lejana ya va en gris).
+    const skin = (angle !== 'lado' || side === 'R') ? segO : seg;
     let s = '';
-    s += segO(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
-    s += segPartO(J(hip), J(kn), 0, 0.45, 'mq-shortsline' + far, 9); // pantalón
-    s += segO(J(kn), J(an), 'mq-skin' + far, 6.4);                     // pierna
-    s += segO(J(an), J(toe), 'mq-shoeline' + far, 5);                  // zapatilla
-    s += segO(J(sh), J(el), 'mq-skin' + far, 6.8);                       // brazo
-    s += segPartO(J(sh), J(el), 0, 0.42, (female ? 'mq-sleeve-top' : 'mq-sleeve') + far, 8);
-    s += segO(J(el), J(wr), 'mq-skin' + far, 5.8);                     // antebrazo
-    s += dot(J(kn), 'mq-joint2' + far, 3) + dot(J(el), 'mq-joint2' + far, 2.8);
-    s += dot(J(wr), 'mq-hand' + far, 3.3);
+    s += skin(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
+    if (!skinOnly) s += segPart(J(hip), J(kn), 0, 0.45, 'mq-shortsline' + far, 9); // pantalón
+    s += skin(J(kn), J(an), 'mq-skin' + far, 6.4);                     // pierna
+    if (!skinOnly) s += seg(J(an), J(toe), 'mq-shoeline' + far, 5);                  // zapatilla
+    s += skin(J(sh), J(el), 'mq-skin' + far, 6.8);                       // brazo
+    if (!skinOnly) s += segPart(J(sh), J(el), 0, 0.42, (female ? 'mq-sleeve-top' : 'mq-sleeve') + far, 8);
+    s += skin(J(el), J(wr), 'mq-skin' + far, 5.8);                     // antebrazo
+    if (!skinOnly) {
+      s += dot(J(kn), 'mq-joint2' + far, 3) + dot(J(el), 'mq-joint2' + far, 2.8);
+      s += dot(J(wr), 'mq-hand' + far, 3.3);
+    }
     return s;
   }
   function headSvg() {
     const back = (F) => V.norm(V.sub(F.pel, F.chest));
-    let s = segO((F) => F.chest, (F) => F.head, 'mq-skin', 7.5); // cuello
+    let s = seg((F) => F.chest, (F) => F.head, 'mq-skin', 7.5); // cuello
     if (female) { // coleta hacia la espalda
       s += seg((F) => V.add(F.head, V.mul(back(F), 6)),
                (F) => V.add(V.add(F.head, V.mul(back(F), 13)), [0, -7, 0]), 'mq-hairline', 5.5);
@@ -493,9 +495,10 @@ function mannequin(ex, big, angle) {
       + '<line class="mq-ground" x1="2" y1="93" x2="98" y2="93"/>';
   const shadow = angle === 'arriba' ? ''
     : '<ellipse class="mq-shadow" cx="50" cy="94.5" rx="38" ry="3"/>';
-  const torso = segO((F) => F.pel, (F) => F.chest, female ? 'mq-torso-top' : 'mq-torso', 12.5)
-    + segO((F) => F.hipL, (F) => F.hipR, 'mq-shortsline', 11);
-  const body = propsSvg() + shadow + limb('L') + torso + headSvg() + limb('R') + equipSvg();
+  const torso = seg((F) => F.pel, (F) => F.chest, female ? 'mq-torso-top' : 'mq-torso', 12.5)
+    + seg((F) => F.hipL, (F) => F.hipR, 'mq-shortsline', 11);
+  const body = propsSvg() + shadow + limb('L') + torso
+    + (angle === 'lado' ? '' : limb('L', true)) + headSvg() + limb('R') + equipSvg();
   const angleLabel = angle === 'arriba' ? 'desde arriba' : angle === 'frente' ? 'de frente' : 'de lado';
   return '<svg class="mannequin mq-' + ex.type + ' mq-angle-' + angle + (female ? ' mq-female' : ' mq-male') + (big ? ' big' : '')
     + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado ' + angleLabel + ': ' + esc(ex.name) + '">'
