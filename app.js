@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 12.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 13.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 12';
+const APP_VERSION = 'Versión 13';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -193,6 +193,13 @@ function mannequin(ex, big, angle) {
     return [joint, end];
   }
   const proj = (p) => {
+    // De frente tumbado se mira desde los pies a lo largo del cuerpo:
+    // cabeza al fondo arriba, torso y cadera en medio y piernas en
+    // primer plano abajo, en vez de una masa acortada sobre la cabeza.
+    if (angle === 'frente' && spec.lying) {
+      const k = 0.84 * (0.82 + (p[2] + 36) * 0.0025); // perspectiva suave
+      return [50 - p[0] * k, 94 - p[1] * 0.68 - (36 - p[2]) * 0.32];
+    }
     if (angle === 'frente') return [50 + p[0] * 0.84, 90 - p[1] * 0.80 - p[2] * 0.14];
     if (angle === 'arriba') return [50 + p[0] * 0.84, 52 + p[2] * 0.84];
     return [50 + p[2] * 0.84, 93 - p[1] * 0.84]; // lado: +z hacia la derecha
@@ -210,12 +217,12 @@ function mannequin(ex, big, angle) {
     ePole: [24, -8, -14], kPole: [6, 0, 34], toe: [0, -3, 8]
   }, extra || {});
   const POSES = {
-    'press-banca': { face: 'up', dur: 2.6, equip: 'bar', muscle: 'chest', props: ['bench', 'rack'],
+    'press-banca': { lying: true, face: 'up', dur: 2.6, equip: 'bar', muscle: 'chest', props: ['bench', 'rack'],
       a: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-18, 73, -19], wR: [18, 73, -19],
            aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [20, -16, -8], kPole: [8, 18, 30], toe: [0, -3, 10] },
       b: { pel: [0, 40, 4], chest: [0, 41, -22], head: [0, 43, -37], wL: [-17, 50, -14], wR: [17, 50, -14],
            aL: [-15, 4, 21], aR: [15, 4, 21], ePole: [20, -18, -16], kPole: [8, 18, 30], toe: [0, -3, 10] } },
-    'press-suelo': { face: 'up', dur: 2.6, equip: 'db', muscle: 'chest', props: ['mat'],
+    'press-suelo': { lying: true, face: 'up', dur: 2.6, equip: 'db', muscle: 'chest', props: ['mat'],
       a: { pel: [0, 8, 4], chest: [0, 9, -22], head: [0, 10, -36], wL: [-17, 41, -21], wR: [17, 41, -21],
            aL: [-14, 4, 28], aR: [14, 4, 28], ePole: [26, -16, -8], kPole: [8, 20, 26], toe: [0, -3, 10] },
       b: { pel: [0, 8, 4], chest: [0, 9, -22], head: [0, 10, -36], wL: [-17, 19, -17], wR: [17, 19, -17],
@@ -274,19 +281,19 @@ function mannequin(ex, big, angle) {
            aL: [-8, 6, -26], aR: [8, 4, 24], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 8] },
       b: { pel: [0, 30, 2], chest: [0, 57, 3], head: [0, 69, 4], wL: [-18, 33, 4], wR: [18, 33, 4],
            aL: [-8, 6, -26], aR: [8, 4, 24], ePole: [22, -18, -12], kPole: [8, 4, 36], toe: [0, -3, 8] } },
-    'flexiones': { face: 'down', dur: 2.6, equip: 'none', muscle: 'chest', props: ['mat'],
+    'flexiones': { lying: true, face: 'down', dur: 2.6, equip: 'none', muscle: 'chest', props: ['mat'],
       a: { pel: [0, 19, 10], chest: [0, 30, -15], head: [0, 33, -28], wL: [-13, 4, -18], wR: [13, 4, -18],
            aL: [-8, 6, 51], aR: [8, 6, 51], ePole: [20, -12, -24], kPole: [6, 10, 26], toe: [0, -5, -7] },
       b: { pel: [0, 14, 10], chest: [0, 19, -15], head: [0, 22, -28], wL: [-13, 4, -18], wR: [13, 4, -18],
            aL: [-8, 6, 51], aR: [8, 6, 51], ePole: [22, -10, -26], kPole: [6, 10, 26], toe: [0, -5, -7] } },
-    'puente': { face: 'up', dur: 2.6, equip: 'none', muscle: 'glute', props: ['mat'],
+    'puente': { lying: true, face: 'up', dur: 2.6, equip: 'none', muscle: 'glute', props: ['mat'],
       a: { pel: [0, 11, 2], chest: [0, 10, -24], head: [0, 10, -38], wL: [-17, 5, -8], wR: [17, 5, -8],
            aL: [-12, 4, 30], aR: [12, 4, 30], ePole: [22, -8, -14], kPole: [8, 30, 10],
            kneL: [-12, 30, 17], kneR: [12, 30, 17], toe: [0, -3, 10] },
       b: { pel: [0, 30, 0], chest: [0, 12, -24], head: [0, 10, -38], wL: [-17, 5, -8], wR: [17, 5, -8],
            aL: [-12, 4, 30], aR: [12, 4, 30], ePole: [22, -8, -14], kPole: [8, 30, 10],
            kneL: [-12, 30, 17], kneR: [12, 30, 17], toe: [0, -3, 10] } },
-    'plancha': { face: 'down', dur: 3.6, equip: 'none', muscle: 'core', props: ['mat'],
+    'plancha': { lying: true, face: 'down', dur: 3.6, equip: 'none', muscle: 'core', props: ['mat'],
       a: { pel: [0, 20, 8], chest: [0, 20, -20], head: [0, 19, -32], wL: [-11, 4, -32], wR: [11, 4, -32],
            aL: [-7, 6, 43], aR: [7, 6, 43], ePole: [10, -20, -10], kPole: [6, 10, 26],
            elbL: [-11, 4, -20], elbR: [11, 4, -20], kneL: [-7, 4, 24], kneR: [7, 4, 24], toe: [0, -4, -6] },
@@ -351,6 +358,11 @@ function mannequin(ex, big, angle) {
   /* ---------- Apoyos y entorno ---------- */
   function box(x1, x2, y1, y2, z1, z2, cls) {
     cls = cls || 'mq-prop-fill';
+    if (angle === 'frente' && spec.lying && (cls === 'mq-mat' || cls === 'mq-pad')) {
+      const c = [[x1, y2, z1], [x2, y2, z1], [x2, y2, z2], [x1, y2, z2]]
+        .map((p) => { const q = proj(p); return f1(q[0]) + ',' + f1(q[1]); }).join(' ');
+      return '<polygon class="' + cls + '" points="' + c + '"/>';
+    }
     if (angle === 'lado' || angle === 'frente') {
       const a = proj([x1, y2, z1]), b = proj([x2, y1, z2]);
       const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]);
@@ -443,7 +455,7 @@ function mannequin(ex, big, angle) {
   }
 
   /* ---------- Cuerpo ---------- */
-  function limb(side, skinOnly) { // side: 'L' lejos, 'R' cerca
+  function limb(side, skinOnly, part) { // side: 'L' lejos, 'R' cerca; part: 'leg'|'arm'|todo
     const sh = 'sh' + side, el = 'el' + side, wr = 'wr' + side;
     const hip = 'hip' + side, kn = 'kn' + side, an = 'an' + side, toe = 'toe' + side;
     const far = side === 'L' ? ' mq-far2' : '';
@@ -454,16 +466,17 @@ function mannequin(ex, big, angle) {
     // de lado solo la cercana (la lejana ya va en gris).
     const skin = (angle !== 'lado' || side === 'R') ? segO : seg;
     let s = '';
-    s += skin(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
-    if (!skinOnly) s += segPart(J(hip), J(kn), 0, 0.45, 'mq-shortsline' + far, 9); // pantalón
-    s += skin(J(kn), J(an), 'mq-skin' + far, 6.4);                     // pierna
-    if (!skinOnly) s += seg(J(an), J(toe), 'mq-shoeline' + far, 5);                  // zapatilla
-    s += skin(J(sh), J(el), 'mq-skin' + far, 6.8);                       // brazo
-    if (!skinOnly) s += segPart(J(sh), J(el), 0, 0.42, (female ? 'mq-sleeve-top' : 'mq-sleeve') + far, 8);
-    s += skin(J(el), J(wr), 'mq-skin' + far, 5.8);                     // antebrazo
-    if (!skinOnly) {
-      s += dot(J(kn), 'mq-joint2' + far, 3) + dot(J(el), 'mq-joint2' + far, 2.8);
-      s += dot(J(wr), 'mq-hand' + far, 3.3);
+    if (part !== 'arm') {
+      s += skin(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
+      if (!skinOnly) s += segPart(J(hip), J(kn), 0, 0.45, 'mq-shortsline' + far, 9); // pantalón
+      s += skin(J(kn), J(an), 'mq-skin' + far, 6.4);                     // pierna
+      if (!skinOnly) s += seg(J(an), J(toe), 'mq-shoeline' + far, 5);                  // zapatilla
+    }
+    if (part !== 'leg') {
+      s += skin(J(sh), J(el), 'mq-skin' + far, 6.8);                       // brazo
+      if (!skinOnly) s += segPart(J(sh), J(el), 0, 0.42, (female ? 'mq-sleeve-top' : 'mq-sleeve') + far, 8);
+      s += skin(J(el), J(wr), 'mq-skin' + far, 5.8);                     // antebrazo
+      if (!skinOnly) s += dot(J(wr), 'mq-hand' + far, 3.3);              // mano
     }
     return s;
   }
@@ -474,13 +487,13 @@ function mannequin(ex, big, angle) {
       s += seg((F) => V.add(F.head, V.mul(back(F), 6)),
                (F) => V.add(V.add(F.head, V.mul(back(F), 13)), [0, -7, 0]), 'mq-hairline', 5.5);
     }
-    s += dot((F) => V.add(F.head, V.mul(back(F), 2.5)), 'mq-hair', 6.1);
+    s += dot((F) => V.add(F.head, V.mul(back(F), angle === 'frente' && spec.lying ? 1.1 : 2.5)), 'mq-hair', 6.1);
     s += dot((F) => F.head, 'mq-head', 5.9);
     if (angle === 'lado') {
       const eyeOff = spec.face === 'down' ? [0, -4.2, 0.8]
         : spec.face === 'up' ? [0, 4.2, -0.8] : [0, 1, 4.0];
       s += dot((F) => V.add(F.head, eyeOff), 'mq-eye', 1.25);
-    } else if (angle === 'frente' && !spec.face) {
+    } else if (angle === 'frente' && (!spec.face || spec.face === 'up')) {
       s += dot((F) => V.add(F.head, [-3, 1, 0]), 'mq-eye', 1.25)
          + dot((F) => V.add(F.head, [3, 1, 0]), 'mq-eye', 1.25);
     }
@@ -497,8 +510,16 @@ function mannequin(ex, big, angle) {
     : '<ellipse class="mq-shadow" cx="50" cy="94.5" rx="38" ry="3"/>';
   const torso = seg((F) => F.pel, (F) => F.chest, female ? 'mq-torso-top' : 'mq-torso', 12.5)
     + seg((F) => F.hipL, (F) => F.hipR, 'mq-shortsline', 11);
-  const body = propsSvg() + shadow + limb('L') + torso
-    + (angle === 'lado' ? '' : limb('L', true)) + headSvg() + limb('R') + equipSvg();
+  // De frente/arriba: piernas detrás, torso y cabeza encima y brazos
+  // delante con su contorno, para que tumbado no se funda todo en una
+  // masa negra ni las piernas tapen la cabeza.
+  const body = angle === 'lado'
+    ? propsSvg() + shadow + limb('L') + torso + headSvg() + limb('R') + equipSvg()
+    : angle === 'frente' && spec.lying
+      ? propsSvg() + shadow + torso + headSvg() + limb('L', false, 'arm') + limb('R', false, 'arm')
+        + limb('L', false, 'leg') + limb('R', false, 'leg') + equipSvg()
+      : propsSvg() + shadow + limb('L', false, 'leg') + limb('R', false, 'leg') + torso
+        + headSvg() + limb('L', false, 'arm') + limb('R', false, 'arm') + equipSvg();
   const angleLabel = angle === 'arriba' ? 'desde arriba' : angle === 'frente' ? 'de frente' : 'de lado';
   return '<svg class="mannequin mq-' + ex.type + ' mq-angle-' + angle + (female ? ' mq-female' : ' mq-male') + (big ? ' big' : '')
     + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado ' + angleLabel + ': ' + esc(ex.name) + '">'
