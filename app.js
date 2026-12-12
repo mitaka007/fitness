@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 10.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 11.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 10';
+const APP_VERSION = 'Versión 11';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -162,7 +162,7 @@ function progressionAdvice(ex) {
    vistas (frente, lado, arriba) son proyecciones de la MISMA
    postura, con sus apoyos: banco/camilla, silla, esterilla, asiento,
    mesa, plataforma y polea. La animación interpola entre fotogramas
-   clave muestreados (ida y vuelta en bucle). Músculo principal en tono suave; de lado, lado cercano en negro
+   clave muestreados (ida y vuelta en bucle). Sin resaltado muscular; de lado, lado cercano en negro
    y lejano en gris; de frente y de arriba, todo el cuerpo en negro.
    Carga en verde oscuro (rosa oscuro en la versión femenina).
    Pausar usa svg.pauseAnimations(). */
@@ -337,6 +337,14 @@ function mannequin(ex, big, angle) {
   };
   const segPart = (getA, getB, from, to, cls, w) => seg(
     (F) => V.lerp(getA(F), getB(F), from), (F) => V.lerp(getA(F), getB(F), to), cls, w);
+  /* Contorno fino y claro bajo cada extremidad: cuando un brazo o una
+     pierna negra se solapa con el torso u otra parte negra, el trazo
+     claro (1 unidad por lado) los separa y se aprecia el movimiento.
+     Contra el fondo claro apenas se nota. */
+  const segO = (getA, getB, cls, w) =>
+    seg(getA, getB, 'mq-limb-outline', w + 2) + seg(getA, getB, cls, w);
+  const segPartO = (getA, getB, from, to, cls, w) => segO(
+    (F) => V.lerp(getA(F), getB(F), from), (F) => V.lerp(getA(F), getB(F), to), cls, w);
   const dot = (get, cls, r) => {
     const c = FR.map((F) => proj(get(F)));
     return '<circle class="' + cls + '" r="' + r + '" cx="' + f1(c[0][0]) + '" cy="' + f1(c[0][1]) + '">'
@@ -446,34 +454,20 @@ function mannequin(ex, big, angle) {
     const dz = angle === 'lado' ? (side === 'R' ? 2.6 : -2.6) : 0;
     const J = (k) => (F) => V.add(F[k], [0, 0, dz]);
     let s = '';
-    s += seg(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
-    s += segPart(J(hip), J(kn), 0, 0.45, 'mq-shortsline' + far, 9); // pantalón
-    s += seg(J(kn), J(an), 'mq-skin' + far, 6.4);                     // pierna
-    s += seg(J(an), J(toe), 'mq-shoeline' + far, 5);                  // zapatilla
-    s += seg(J(sh), J(el), 'mq-skin' + far, 6.8);                       // brazo
-    s += segPart(J(sh), J(el), 0, 0.42, (female ? 'mq-sleeve-top' : 'mq-sleeve') + far, 8);
-    s += seg(J(el), J(wr), 'mq-skin' + far, 5.8);                     // antebrazo
+    s += segO(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
+    s += segPartO(J(hip), J(kn), 0, 0.45, 'mq-shortsline' + far, 9); // pantalón
+    s += segO(J(kn), J(an), 'mq-skin' + far, 6.4);                     // pierna
+    s += segO(J(an), J(toe), 'mq-shoeline' + far, 5);                  // zapatilla
+    s += segO(J(sh), J(el), 'mq-skin' + far, 6.8);                       // brazo
+    s += segPartO(J(sh), J(el), 0, 0.42, (female ? 'mq-sleeve-top' : 'mq-sleeve') + far, 8);
+    s += segO(J(el), J(wr), 'mq-skin' + far, 5.8);                     // antebrazo
     s += dot(J(kn), 'mq-joint2' + far, 3) + dot(J(el), 'mq-joint2' + far, 2.8);
     s += dot(J(wr), 'mq-hand' + far, 3.3);
     return s;
   }
-  function muscleSvg() {
-    const m = spec.muscle;
-    const segM = (a, b, from, to) => segPart(a, b, from || 0.08, to || 0.92, 'mq-muscle2', 5.2);
-    if (m === 'chest') return segM((F) => F.shL, (F) => F.shR, 0.12, 0.88)
-      + segM((F) => F.chest, (F) => F.pel, 0, 0.3);
-    if (m === 'back') return segM((F) => F.chest, (F) => F.pel, 0.05, 0.75);
-    if (m === 'shoulder') return segM((F) => F.shR, (F) => F.elR, 0, 0.45) + segM((F) => F.shL, (F) => F.elL, 0, 0.45);
-    if (m === 'biceps') return segM((F) => F.shR, (F) => F.elR, 0.15, 0.8) + segM((F) => F.shL, (F) => F.elL, 0.15, 0.8);
-    if (m === 'thigh') return segM((F) => F.hipR, (F) => F.knR, 0.1, 0.85) + segM((F) => F.hipL, (F) => F.knL, 0.1, 0.85);
-    if (m === 'ham') return segM((F) => F.hipR, (F) => F.knR, 0.05, 0.9) + segM((F) => F.pel, (F) => F.chest, 0, 0.25);
-    if (m === 'glute') return segM((F) => F.hipL, (F) => F.hipR, 0.05, 0.95);
-    if (m === 'core') return segM((F) => F.chest, (F) => F.pel, 0.3, 0.95);
-    return '';
-  }
   function headSvg() {
     const back = (F) => V.norm(V.sub(F.pel, F.chest));
-    let s = seg((F) => F.chest, (F) => F.head, 'mq-skin', 7.5); // cuello
+    let s = segO((F) => F.chest, (F) => F.head, 'mq-skin', 7.5); // cuello
     if (female) { // coleta hacia la espalda
       s += seg((F) => V.add(F.head, V.mul(back(F), 6)),
                (F) => V.add(V.add(F.head, V.mul(back(F), 13)), [0, -7, 0]), 'mq-hairline', 5.5);
@@ -499,9 +493,9 @@ function mannequin(ex, big, angle) {
       + '<line class="mq-ground" x1="2" y1="93" x2="98" y2="93"/>';
   const shadow = angle === 'arriba' ? ''
     : '<ellipse class="mq-shadow" cx="50" cy="94.5" rx="38" ry="3"/>';
-  const torso = seg((F) => F.pel, (F) => F.chest, female ? 'mq-torso-top' : 'mq-torso', 12.5)
-    + seg((F) => F.hipL, (F) => F.hipR, 'mq-shortsline', 11);
-  const body = propsSvg() + shadow + limb('L') + torso + muscleSvg() + headSvg() + limb('R') + equipSvg();
+  const torso = segO((F) => F.pel, (F) => F.chest, female ? 'mq-torso-top' : 'mq-torso', 12.5)
+    + segO((F) => F.hipL, (F) => F.hipR, 'mq-shortsline', 11);
+  const body = propsSvg() + shadow + limb('L') + torso + headSvg() + limb('R') + equipSvg();
   const angleLabel = angle === 'arriba' ? 'desde arriba' : angle === 'frente' ? 'de frente' : 'de lado';
   return '<svg class="mannequin mq-' + ex.type + ' mq-angle-' + angle + (female ? ' mq-female' : ' mq-male') + (big ? ' big' : '')
     + '" viewBox="0 0 100 100" role="img" aria-label="Maniquí animado ' + angleLabel + ': ' + esc(ex.name) + '">'
@@ -765,7 +759,6 @@ function exerciseModal(id, onClose) {
     + '<div class="row" style="margin:10px 0"><button class="btn btn-block" id="mqPause" type="button">⏸ Pausar</button></div>'
     + '<p><span class="chip">' + e.sets + ' series × ' + esc(e.reps) + '</span>'
     + '<span class="chip">Descanso ' + e.rest + ' s</span><span class="chip">' + esc(e.muscle) + '</span></p>'
-    + '<p class="muted small"><span class="mq-muscle-dot"></span> En tono suave, los músculos principales que trabajas.</p>'
     + (w ? '<p style="font-size:1.15rem"><strong>Peso para empezar: ' + w.lo + '–' + w.hi + ' kg</strong> ' + w.unit + '</p>'
          : '<p style="font-size:1.15rem"><strong>Con tu peso corporal</strong></p>')
     + '<p>' + esc(e.how) + '</p>'
