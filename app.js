@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 5.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 6.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 5';
+const APP_VERSION = 'Versión 6';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1461,8 +1461,14 @@ function render() {
 }
 $('#helpBtn').addEventListener('click', openHelp);
 if ('serviceWorker' in navigator) {
+  let recargando = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (recargando) return; recargando = true; window.location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* sin conexión o file://: la app sigue funcionando */ });
+    navigator.serviceWorker.register('sw.js')
+      .then((reg) => reg.update())
+      .catch(() => { /* sin conexión o file://: la app sigue funcionando */ });
   });
 }
 render();
