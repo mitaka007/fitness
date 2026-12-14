@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 13.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 14.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 13';
+const APP_VERSION = 'Versión 14';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -117,7 +117,7 @@ TECH_CUES['zancada-sin'] = TECH_CUES['zancadas'];
 TECH_CUES['plancha-casa'] = TECH_CUES['plancha'];
 TECH_CUES['plancha-sin'] = TECH_CUES['plancha'];
 const STOP_WARNING = 'Para el ejercicio si notas dolor agudo o articular, mareo, falta de aire, palpitaciones o dolor en el pecho. El cansancio muscular es normal; el dolor no.';
-const SAFETY_LEGAL = 'Aviso de seguridad: esta app es orientativa y no sustituye a un profesional sanitario ni a un entrenador personal. No es un producto sanitario: no diagnostica, no trata y no previene enfermedades. Antes de empezar, consulta a tu médico si tienes alguna enfermedad, lesión, dolor, estás embarazada o tomas medicación. El maniquí es un esquema simplificado, no un vídeo real: si una postura te duele o no la entiendes, no la fuerces y pide consejo profesional. Entrenas bajo tu propia responsabilidad, con pesos prudentes y progresión gradual.';
+const SAFETY_LEGAL = 'Aviso de seguridad: esta app es orientativa y no sustituye a un profesional sanitario ni a un entrenador personal. No es un producto sanitario: no diagnostica, no trata, no cura y no previene ninguna enfermedad. Antes de empezar, consulta a tu médico si tienes alguna enfermedad, lesión, dolor, estás embarazada o tomas medicación. El maniquí es un esquema simplificado, no un vídeo real: si una postura te duele o no la entiendes, no la fuerces y pide consejo profesional. Entrenas bajo tu propia responsabilidad, con pesos prudentes y progresión gradual.';
 const SPLITS = {
   2: [['Día A — Cuerpo completo', [0,1,2,7]], ['Día B — Cuerpo completo', [3,4,5,8]]],
   3: [['Día A — Empuje y pierna', [0,2,4,8]], ['Día B — Tirón y glúteo', [1,3,5,7]], ['Día C — Cuerpo completo', [0,1,2,3]]],
@@ -533,6 +533,7 @@ function profileView() {
     '<option value="' + v + '"' + (String(val) === String(v) ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
   return '<h1>' + (S.profile ? 'Tu perfil' : 'Empecemos por tu punto de partida') + '</h1>'
     + '<p class="muted">Sin cuentas y sin nube: tus datos se quedan en este móvil. Puedes exportar una copia cuando quieras.</p>'
+    + '<p class="muted small"><a href="https://mitaka007.github.io/fitness/privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
     + '<form id="profileForm" class="card">'
     + '<label>Nombre</label><input name="name" value="' + esc(p.name || '') + '" autocomplete="name" placeholder="Tu nombre">'
     + '<label>Sexo</label>' + sel('sex', [['hombre','Hombre'],['mujer','Mujer']], p.sex || 'hombre')
@@ -1208,8 +1209,8 @@ function devicesCard() {
     + '<div class="muted small">Conexión: ' + esc(via) + '<br>Aporta: ' + esc(data) + '</div></div>'
     + '<span class="chip">' + esc(status) + '</span></div>';
   return '<div class="card"><h2>⌚ Dispositivos</h2>'
-    + '<p class="muted small">Esta versión instalable aún no se conecta directamente por Bluetooth: apunta los datos a mano y la conexión automática llegará con la versión Android nativa. Modelos previstos:</p>'
-    + dev('⌚', 'Samsung Galaxy Watch / Galaxy Fit3', 'Samsung Health → Health Connect', 'pasos, km, sueño, pulso y entrenamientos', 'Pendiente')
+    + '<p class="muted small">Esta versión web/PWA aún no lee Health Connect ni se conecta directamente por Bluetooth: apunta los datos a mano. La lectura automática del Galaxy Watch llegará con la versión Android. El tutorial de sincronización está en <strong>Ayuda → 11. Cómo sincronizar tu Galaxy Watch</strong>. Modelos previstos:</p>'
+    + dev('⌚', 'Samsung Galaxy Watch (Watch4 a Watch9/Ultra2) / Galaxy Fit3', 'Samsung Health → Health Connect → app Android', 'pasos, sueño, pulso y entrenamientos (con su distancia y calorías)', 'Android')
     + dev('❤️', 'Polar H10 (banda de pecho)', 'Bluetooth estándar', 'frecuencia cardíaca precisa entrenando', 'Pendiente')
     + dev('🩺', 'Beurer BM 54', 'Bluetooth estándar de presión arterial', 'tensión y pulso automáticos', 'Pendiente')
     + dev('🩺', 'Beurer BM 28 (el tuyo)', 'Sin Bluetooth: foto de la pantalla + confirmar cifras', 'tensión y pulso', 'Manual')
@@ -1419,11 +1420,13 @@ function openHelp() {
     + sec('7. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
     + sec('8. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
     + sec('9. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
-    + sec('10. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web aún no se conecta por Bluetooth: apunta los datos a mano hasta la versión Android nativa.')
-    + sec('11. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
-    + sec('12. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
-    + sec('13. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
+    + sec('10. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web/PWA aún no lee Health Connect ni se conecta por Bluetooth: apunta los datos a mano. La lectura automática llegará con la versión Android.')
+    + sec('11. Cómo sincronizar tu Galaxy Watch', '<strong>Compatible:</strong> Galaxy Watch4, 4 Classic, 5, 5 Pro, 6, 6 Classic, FE, 7, Ultra, 8, 8 Classic, 9 y Ultra2, siempre que Samsung Health comparta con Health Connect en tu móvil.<br><br><strong>Paso 1. En Samsung Health:</strong> abre Samsung Health → Ajustes → Health Connect. Activa la sincronización y comparte <strong>pasos, frecuencia cardiaca, sueño y ejercicio</strong>.<br><strong>Paso 2. En la app Android de ELDOMTECS Salud:</strong> entra en Salud → Dispositivos → Galaxy Watch → Conectar con Health Connect y permite la lectura de esos datos. En esta versión web/PWA ese botón aún no lee datos: la lectura automática es de la versión Android.<br><strong>Paso 3. Comprobar que sincroniza:</strong> mira los pasos de hoy en Samsung Health y compáralos con los de la app. Si no coinciden, abre Samsung Health para forzar la sincronización, espera unos minutos y vuelve a abrir la app. Revisa también en Ajustes de Android → Health Connect → Permisos que Samsung Health puede escribir y ELDOMTECS Salud puede leer.<br><br><strong>Qué datos llegan:</strong> pasos, sueño, frecuencia cardiaca y entrenamientos, con la distancia y las calorías de cada ejercicio.<br><strong>Qué no llega por esta vía:</strong> la frecuencia cardiaca en reposo y la distancia diaria fuera de ejercicio no pasan por Health Connect desde Samsung Health; si la app estima algo parecido de noche, irá etiquetado como estimación, nunca como dato del reloj. ECG, tensión arterial y composición corporal propietarios de Samsung tampoco pasan de forma fiable, así que no se prometen en la app. Apunta a mano lo que falte; la edición manual siempre seguirá disponible.')
+    + sec('12. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
+    + sec('13. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
+    + sec('14. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
     + '<p class="muted small">Esta app orienta sobre hábitos saludables; no diagnostica ni sustituye a tu médico.</p>'
+    + '<p class="muted small"><a href="https://mitaka007.github.io/fitness/privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
     + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong> · ' + APP_VERSION + '</p>'
     + '<button class="btn btn-primary btn-block" id="helpClose" type="button">Cerrar ayuda</button>');
   $('#helpClose').onclick = closeModal;

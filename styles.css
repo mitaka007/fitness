@@ -93,6 +93,7 @@ input[type=checkbox],input[type=radio]{width:22px;height:22px;min-height:0;accen
   text-align:center; font-size:.75rem; color:var(--muted); padding:4px;
   background:linear-gradient(transparent,var(--bg) 40%); pointer-events:none;
 }
+.credit a{pointer-events:auto; color:inherit; text-decoration:underline}
 .toast{
   position:fixed; left:50%; bottom:130px; transform:translateX(-50%) translateY(20px);
   background:var(--text); color:var(--bg); padding:11px 18px; border-radius:999px;
