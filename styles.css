@@ -322,3 +322,26 @@ body.female .safety-note{background:#fdeef4;border-color:#e5a9c4;color:#6d1030}
 /* v12: contorno solo donde hace falta (brazos y piernas negros que
    se solapan), muy fino y gris oscuro, sin efecto robot */
 .mq-limb-outline{stroke:#62666d;stroke-linecap:round;stroke-linejoin:round;fill:none}
+/* Maniquí humanizado (V15): siluetas rellenas ahusadas, sin tubos */
+.mq-shape{stroke:none}
+.mq-body{fill:#2b2b30}
+.mq-body.mq-far2{fill:#b9bcc2}
+.mq-shirt-fill{fill:#3a3a40}
+.mq-shirt-fill.mq-far2{fill:#b9bcc2}
+.mq-top-fill{fill:#b98a94}
+.mq-top-fill.mq-far2{fill:#cdb4ba}
+.mq-shorts-fill{fill:#26262b}
+.mq-shorts-fill.mq-far2{fill:#a9adb4}
+.mq-shoe-fill{fill:#17171a}
+.mq-shoe-fill.mq-far2{fill:#a9adb4}
+.mq-hand-fill{fill:#d8d5d0;stroke:#2b2b30;stroke-width:.8}
+.mq-hand-fill.mq-far2{fill:#c9ccd1;stroke:#a9adb4}
+.mq-face-fill{fill:#d8d5d0;stroke:#2b2b30;stroke-width:.9}
+.mq-hair-fill{fill:#3a3a40}
+.mq-limb-outline-fill{fill:#62666d}
+.mannequin.mq-angle-frente .mq-body.mq-far2,.mannequin.mq-angle-arriba .mq-body.mq-far2{fill:#2b2b30}
+.mannequin.mq-angle-frente .mq-shirt-fill.mq-far2,.mannequin.mq-angle-arriba .mq-shirt-fill.mq-far2{fill:#3a3a40}
+.mannequin.mq-angle-frente .mq-top-fill.mq-far2,.mannequin.mq-angle-arriba .mq-top-fill.mq-far2{fill:#b98a94}
+.mannequin.mq-angle-frente .mq-shorts-fill.mq-far2,.mannequin.mq-angle-arriba .mq-shorts-fill.mq-far2{fill:#26262b}
+.mannequin.mq-angle-frente .mq-shoe-fill.mq-far2,.mannequin.mq-angle-arriba .mq-shoe-fill.mq-far2{fill:#17171a}
+.mannequin.mq-angle-frente .mq-hand-fill.mq-far2,.mannequin.mq-angle-arriba .mq-hand-fill.mq-far2{fill:#d8d5d0;stroke:#2b2b30}

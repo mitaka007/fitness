@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 14.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 15.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 14';
+const APP_VERSION = 'Versión 15';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -355,6 +355,52 @@ function mannequin(ex, big, angle) {
       + animAttr('cx', c.map((q) => f1(q[0]))) + animAttr('cy', c.map((q) => f1(q[1]))) + '</circle>';
   };
 
+
+  /* ---------- Siluetas humanas (rellenos ahusados) ----------
+     Cada segmento es una forma rellena con perfil de anchura variable
+     (deltoides, bíceps, muslo, gemelo...) en vez de un tubo recto de
+     grosor uniforme: así desaparece el aspecto de robot articulado.
+     Las articulaciones se funden con discos del mismo color, sin
+     puntos claros ni cortes. */
+  const widthScale = angle === 'lado' ? 0.92 : angle === 'arriba' ? 0.95 : 1;
+  function smoothClosed(pts) {
+    const n = pts.length;
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    let d = 'M' + f1(mid(pts[n - 1], pts[0])[0]) + ' ' + f1(mid(pts[n - 1], pts[0])[1]);
+    for (let i = 0; i < n; i++) {
+      const m = mid(pts[i], pts[(i + 1) % n]);
+      d += ' Q' + f1(pts[i][0]) + ' ' + f1(pts[i][1]) + ' ' + f1(m[0]) + ' ' + f1(m[1]);
+    }
+    return d + ' Z';
+  }
+  function shape(getPts, cls) {
+    const vals = FR.map((F) => smoothClosed(getPts(F)));
+    return '<path class="' + cls + '" d="' + vals[0] + '">' + animAttr('d', vals) + '</path>';
+  }
+  // Forma ahusada entre dos articulaciones: profile = [[t, semiancho],...]
+  function taper(getA, getB, profile, cls, outline) {
+    const build = (extra) => (F) => {
+      const a = proj(getA(F)), b = proj(getB(F));
+      let dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+      const px = -dy, py = dx;
+      const left = profile.map(([t, w]) => {
+        const cx = a[0] + (b[0] - a[0]) * t, cy = a[1] + (b[1] - a[1]) * t;
+        const hw = (w * widthScale + extra);
+        return [cx + px * hw, cy + py * hw];
+      });
+      const right = profile.slice().reverse().map(([t, w]) => {
+        const cx = a[0] + (b[0] - a[0]) * t, cy = a[1] + (b[1] - a[1]) * t;
+        const hw = (w * widthScale + extra);
+        return [cx - px * hw, cy - py * hw];
+      });
+      return left.concat(right);
+    };
+    return (outline ? shape(build(0.45), 'mq-shape mq-limb-outline-fill') : '')
+      + shape(build(0), 'mq-shape ' + cls);
+  }
+  const disc = (get, cls, r) => dot(get, 'mq-shape ' + cls, r * widthScale);
+
   /* ---------- Apoyos y entorno ---------- */
   function box(x1, x2, y1, y2, z1, z2, cls) {
     cls = cls || 'mq-prop-fill';
@@ -458,44 +504,102 @@ function mannequin(ex, big, angle) {
   function limb(side, skinOnly, part) { // side: 'L' lejos, 'R' cerca; part: 'leg'|'arm'|todo
     const sh = 'sh' + side, el = 'el' + side, wr = 'wr' + side;
     const hip = 'hip' + side, kn = 'kn' + side, an = 'an' + side, toe = 'toe' + side;
-    const far = side === 'L' ? ' mq-far2' : '';
+    const far = (angle === 'lado' && side === 'L') ? ' mq-far2' : ''; // gris solo de lado
     // Separación visual de extremidades en perfil (no cambia la postura)
     const dz = angle === 'lado' ? (side === 'R' ? 2.6 : -2.6) : 0;
     const J = (k) => (F) => V.add(F[k], [0, 0, dz]);
     // Contorno solo en extremidades negras: de frente/arriba ambas,
     // de lado solo la cercana (la lejana ya va en gris).
-    const skin = (angle !== 'lado' || side === 'R') ? segO : seg;
+    const ol = (angle !== 'lado' || side === 'R');
+    const skinCls = 'mq-body' + far;
     let s = '';
     if (part !== 'arm') {
-      s += skin(J(hip), J(kn), 'mq-skin' + far, 8);                    // muslo
-      if (!skinOnly) s += segPart(J(hip), J(kn), 0, 0.45, 'mq-shortsline' + far, 9); // pantalón
-      s += skin(J(kn), J(an), 'mq-skin' + far, 6.4);                     // pierna
-      if (!skinOnly) s += seg(J(an), J(toe), 'mq-shoeline' + far, 5);                  // zapatilla
+      // Muslo con volumen que se estrecha hacia la rodilla
+      s += taper(J(hip), J(kn), [[-0.04, 4.6], [0.12, 5.5], [0.38, 5.3], [0.68, 4.3], [0.92, 3.5], [1.02, 3.1]], skinCls, ol);
+      s += disc(J(kn), skinCls, 3.3);
+      // Pierna: gemelo arriba, tobillo fino
+      s += taper(J(kn), J(an), [[-0.02, 3.2], [0.16, 4.0], [0.42, 3.1], [0.75, 2.2], [0.97, 1.8], [1.03, 1.6]], skinCls, ol);
+      if (!skinOnly) {
+        // Pantalón corto sobre la cadera y el muslo alto, con bajo suave
+        s += taper(J(hip), J(kn), [[-0.10, 5.6], [0.08, 6.1], [0.30, 5.9], [0.44, 5.4]], 'mq-shorts-fill' + far, false);
+        // Zapatilla con forma de pie, no un palito
+        s += taper(J(an), J(toe), [[-0.25, 2.2], [0.1, 2.9], [0.55, 2.7], [0.92, 2.1], [1.08, 1.2]], 'mq-shoe-fill' + far, false);
+      }
     }
     if (part !== 'leg') {
-      s += skin(J(sh), J(el), 'mq-skin' + far, 6.8);                       // brazo
-      if (!skinOnly) s += segPart(J(sh), J(el), 0, 0.42, (female ? 'mq-sleeve-top' : 'mq-sleeve') + far, 8);
-      s += skin(J(el), J(wr), 'mq-skin' + far, 5.8);                     // antebrazo
-      if (!skinOnly) s += dot(J(wr), 'mq-hand' + far, 3.3);              // mano
+      // Brazo: deltoides redondo en el hombro, estrecha al codo
+      s += disc(J(sh), skinCls, 4.3);
+      s += taper(J(sh), J(el), [[-0.05, 3.9], [0.14, 4.1], [0.42, 3.6], [0.75, 3.0], [0.98, 2.6]], skinCls, ol);
+      s += disc(J(el), skinCls, 2.7);
+      // Antebrazo: masa junto al codo, muñeca fina
+      s += taper(J(el), J(wr), [[-0.03, 2.7], [0.2, 3.1], [0.55, 2.5], [0.88, 1.9], [1.02, 1.6]], skinCls, ol);
+      if (!skinOnly) {
+        // Manga corta que abraza el deltoides
+        s += taper(J(sh), J(el), [[-0.12, 4.7], [0.1, 4.9], [0.34, 4.5], [0.46, 4.1]],
+          (female ? 'mq-top-fill' : 'mq-shirt-fill') + far, false);
+        // Mano alargada en la dirección del antebrazo
+        const handEnd = (F) => {
+          const e = F[el], w = F[wr];
+          const d = V.norm(V.sub(w, e));
+          return V.add(V.add(w, V.mul(d, 5.2)), [0, 0, dz]);
+        };
+        s += taper(J(wr), handEnd, [[-0.15, 1.7], [0.25, 2.2], [0.7, 1.9], [1.0, 1.1]],
+          'mq-hand-fill' + far, false);
+      }
     }
     return s;
   }
   function headSvg() {
     const back = (F) => V.norm(V.sub(F.pel, F.chest));
-    let s = seg((F) => F.chest, (F) => F.head, 'mq-skin', 7.5); // cuello
-    if (female) { // coleta hacia la espalda
-      s += seg((F) => V.add(F.head, V.mul(back(F), 6)),
-               (F) => V.add(V.add(F.head, V.mul(back(F), 13)), [0, -7, 0]), 'mq-hairline', 5.5);
+    const faceDir3 = spec.face === 'down' ? [0, -1, 0] : spec.face === 'up' ? [0, 1, 0] : [0, 0, 1];
+    // Cuello ahusado que nace de los hombros, sin tubo
+    let s = taper((F) => V.lerp(F.chest, F.head, 0.05), (F) => V.lerp(F.chest, F.head, 0.92),
+      [[0, 4.6], [0.45, 3.4], [0.85, 3.0], [1, 3.3]], 'mq-body', false);
+    if (female) { // coleta ahusada hacia la espalda
+      s += taper((F) => V.add(F.head, V.mul(back(F), 4.5)),
+        (F) => V.add(V.add(F.head, V.mul(back(F), 14)), [0, -8, 0]),
+        [[0, 2.9], [0.4, 2.5], [0.8, 1.7], [1, 0.9]], 'mq-hair-fill', false);
     }
-    s += dot((F) => V.add(F.head, V.mul(back(F), angle === 'frente' && spec.lying ? 1.1 : 2.5)), 'mq-hair', 6.1);
-    s += dot((F) => F.head, 'mq-head', 5.9);
+    // Cabeza ovalada: cráneo, mandíbula que se estrecha y barbilla.
+    // Sin ojos: los dos puntos eran lo más «robot» de la figura.
+    const headPts = (grow, shiftBack) => (F) => {
+      const c = proj(F.head), neck = proj(V.lerp(F.chest, F.head, 0.35));
+      let ux = c[0] - neck[0], uy = c[1] - neck[1];
+      const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+      const vx = -uy, vy = ux;
+      const fd = proj(V.add(F.head, faceDir3));
+      let fx = fd[0] - c[0], fy = fd[1] - c[1];
+      const fl = Math.hypot(fx, fy);
+      if (fl < 0.2) { fx = 0; fy = 0; } else { fx /= fl; fy /= fl; }
+      // De lado el pelo va hacia atrás; de frente, como gorra arriba;
+      // de arriba, casi toda la cabeza es pelo.
+      const sx = angle === 'lado' ? -fx * shiftBack : ux * shiftBack * 0.75;
+      const sy = angle === 'lado' ? -fy * shiftBack : uy * shiftBack * 0.75;
+      const cx = c[0] + sx, cy = c[1] + sy;
+      const P = (along, side) => [cx + ux * along + vx * side, cy + uy * along + vy * side];
+      const g = grow;
+      return [P(6.7 + g, 0), P(5.6 + g, 3.6 + g), P(2.4, 5.3 + g), P(-1.6, 4.7 + g),
+              P(-4.4, 3.2 + g), P(-5.9 - g, 0), P(-4.4, -3.2 - g), P(-1.6, -4.7 - g),
+              P(2.4, -5.3 - g), P(5.6 + g, -3.6 - g)];
+    };
+    // Pelo detrás y arriba; cara clara delante
+    s += shape(headPts(0.55, angle === 'arriba' ? 0.4 : 2.4), 'mq-shape mq-hair-fill');
+    // De arriba solo se ve la cara si está tumbado boca arriba
+    if (angle !== 'arriba' || spec.face === 'up') s += shape(headPts(0, 0), 'mq-shape mq-face-fill');
     if (angle === 'lado') {
-      const eyeOff = spec.face === 'down' ? [0, -4.2, 0.8]
-        : spec.face === 'up' ? [0, 4.2, -0.8] : [0, 1, 4.0];
-      s += dot((F) => V.add(F.head, eyeOff), 'mq-eye', 1.25);
-    } else if (angle === 'frente' && (!spec.face || spec.face === 'up')) {
-      s += dot((F) => V.add(F.head, [-3, 1, 0]), 'mq-eye', 1.25)
-         + dot((F) => V.add(F.head, [3, 1, 0]), 'mq-eye', 1.25);
+      // Nariz pequeña de perfil: rompe el círculo perfecto
+      s += shape((F) => {
+        const c = proj(F.head), neck = proj(V.lerp(F.chest, F.head, 0.35));
+        let ux = c[0] - neck[0], uy = c[1] - neck[1];
+        const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+        const fd = proj(V.add(F.head, faceDir3));
+        let fx = fd[0] - c[0], fy = fd[1] - c[1];
+        const fl = Math.hypot(fx, fy) || 1; fx /= fl; fy /= fl;
+        const base = [c[0] + fx * 4.4 + ux * 0.6, c[1] + fy * 4.4 + uy * 0.6];
+        const tip = [c[0] + fx * 6.1 + ux * -0.5, c[1] + fy * 6.1 + uy * -0.5];
+        const low = [c[0] + fx * 4.2 + ux * -1.9, c[1] + fy * 4.2 + uy * -1.9];
+        return [base, tip, low];
+      }, 'mq-shape mq-face-fill');
     }
     return s;
   }
@@ -508,8 +612,16 @@ function mannequin(ex, big, angle) {
       + '<line class="mq-ground" x1="2" y1="93" x2="98" y2="93"/>';
   const shadow = angle === 'arriba' ? ''
     : '<ellipse class="mq-shadow" cx="50" cy="94.5" rx="38" ry="3"/>';
-  const torso = seg((F) => F.pel, (F) => F.chest, female ? 'mq-torso-top' : 'mq-torso', 12.5)
-    + seg((F) => F.hipL, (F) => F.hipR, 'mq-shortsline', 11);
+  // Torso con forma humana: pelvis, cintura más estrecha, pecho y
+  // hombros anchos. En la mujer, cintura más marcada y cadera ancha.
+  const torsoProfile = female
+    ? [[-0.10, 7.6], [0.06, 8.3], [0.30, 6.1], [0.55, 7.0], [0.80, 8.2], [0.97, 8.8], [1.06, 6.4]]
+    : [[-0.10, 7.2], [0.06, 7.7], [0.30, 6.9], [0.55, 7.8], [0.80, 8.9], [0.97, 9.4], [1.06, 6.8]];
+  const torso = taper((F) => F.pel, (F) => F.chest, torsoProfile,
+      female ? 'mq-top-fill' : 'mq-shirt-fill', false)
+    // Cadera/pantalón fundiendo pelvis y muslos
+    + taper((F) => V.lerp(F.pel, F.chest, -0.16), (F) => V.lerp(F.pel, F.chest, 0.16),
+      [[0, 7.4], [0.5, 8.4], [1, 7.6]], 'mq-shorts-fill', false);
   // De frente/arriba: piernas detrás, torso y cabeza encima y brazos
   // delante con su contorno, para que tumbado no se funda todo en una
   // masa negra ni las piernas tapen la cabeza.
