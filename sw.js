@@ -1,11 +1,12 @@
 /* Service worker — ELDOMTECS Salud (PWA local-first) */
-const CACHE = 'eldomtecs-salud-v15';
+const CACHE = 'eldomtecs-salud-v16';
 const ASSETS = [
   './',
   'index.html',
   'styles.css',
   'app.js',
   'manifest.webmanifest',
+  'privacidad.html',
   'icons/icon-192.png',
   'icons/icon-512.png'
 ];

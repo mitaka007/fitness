@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 15.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 16.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 15';
+const APP_VERSION = 'Versión 16';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -33,13 +33,28 @@ function defaultState() {
     goals: []
   };
 }
+const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/* Rellena lo que falte con los valores por defecto sin pisar datos válidos:
+   si una sección viene incompleta o con tipo equivocado, se completa. */
+function fusionar(def, dato) {
+  if (def === null) return esObjeto(dato) ? dato : null;
+  if (Array.isArray(def)) return Array.isArray(dato) ? dato : def;
+  if (esObjeto(def)) {
+    if (!esObjeto(dato)) return def;
+    const out = {};
+    Object.keys(def).forEach((k) => { out[k] = fusionar(def[k], dato[k]); });
+    Object.keys(dato).forEach((k) => { if (!(k in out)) out[k] = dato[k]; });
+    return out;
+  }
+  return (typeof dato === typeof def) ? dato : def;
+}
+function normalizarEstado(dato) { return fusionar(defaultState(), esObjeto(dato) ? dato : {}); }
 let S = load();
 function load() {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return defaultState();
-    const parsed = JSON.parse(raw);
-    return Object.assign(defaultState(), parsed);
+    return normalizarEstado(JSON.parse(raw));
   } catch (e) { return defaultState(); }
 }
 function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar en este dispositivo'); } }
@@ -49,6 +64,23 @@ let planTab = 'entreno';
 let session = null;      // sesión guiada en curso
 let restTimer = null;    // {end, interval, paused, remaining}
 let bpPhotoURL = null;   // solo en memoria, no se guarda la foto
+let wakeLock = null;     // pantalla encendida durante la sesión guiada
+async function pedirWakeLock() {
+  try {
+    if (!('wakeLock' in navigator) || wakeLock) return;
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (e) { wakeLock = null; /* sin soporte o denegado: la sesión sigue igual */ }
+}
+function soltarWakeLock() {
+  try { if (wakeLock) wakeLock.release(); } catch (e) {}
+  wakeLock = null;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (session) pedirWakeLock();           // el sistema lo suelta al bloquear
+  if (restTimer && !restTimer.paused) tickRest();  // recalcular al volver
+});
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -645,7 +677,7 @@ function profileView() {
     '<option value="' + v + '"' + (String(val) === String(v) ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
   return '<h1>' + (S.profile ? 'Tu perfil' : 'Empecemos por tu punto de partida') + '</h1>'
     + '<p class="muted">Sin cuentas y sin nube: tus datos se quedan en este móvil. Puedes exportar una copia cuando quieras.</p>'
-    + '<p class="muted small"><a href="https://mitaka007.github.io/fitness/privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
+    + '<p class="muted small"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
     + '<form id="profileForm" class="card">'
     + '<label>Nombre</label><input name="name" value="' + esc(p.name || '') + '" autocomplete="name" placeholder="Tu nombre">'
     + '<label>Sexo</label>' + sel('sex', [['hombre','Hombre'],['mujer','Mujer']], p.sex || 'hombre')
@@ -705,7 +737,7 @@ function bindDataCard() {
         const data = JSON.parse(txt);
         if (!data || typeof data !== 'object' || !('profile' in data)) throw new Error('formato');
         if (!confirm('¿Importar esta copia? Se sustituirán los datos actuales de este móvil.')) return;
-        S = Object.assign(defaultState(), data); save(); applyTheme(); toast('Copia importada'); view = 'hoy'; render();
+        S = normalizarEstado(data); save(); applyTheme(); toast('Copia importada'); view = 'hoy'; render();
       } catch (err) { toast('Ese archivo no es una copia válida'); }
     });
   };
@@ -935,7 +967,7 @@ function startSession(day) {
       })
     }))
   };
-  view = 'sesion'; render(); window.scrollTo(0, 0);
+  view = 'sesion'; render(); window.scrollTo(0, 0); pedirWakeLock();
 }
 function sessionView() {
   if (!session) return '<h1>Sin sesión en curso</h1><button class="btn btn-primary" data-go="plan" type="button">Ir al plan</button>';
@@ -982,7 +1014,7 @@ function bindSession() {
   $$('[data-swap]').forEach((b) => b.onclick = () => swapExercise(parseInt(b.dataset.swap, 10)));
   const fin = $('#finishSession'); if (fin) fin.onclick = finishSession;
   const can = $('#cancelSession'); if (can) can.onclick = () => {
-    if (confirm('¿Cancelar la sesión sin guardar?')) { stopRest(); session = null; view = 'plan'; render(); }
+    if (confirm('¿Cancelar la sesión sin guardar?')) { stopRest(); soltarWakeLock(); session = null; view = 'plan'; render(); }
   };
   if (restTimer) drawTimer();
 }
@@ -1022,39 +1054,62 @@ function finishSession() {
   });
   if (!doneSets.length && !confirm('No has marcado ninguna serie. ¿Salir sin guardar?')) return;
   if (doneSets.length) S.sessions.push({ date: todayISO(), title: session.title, sets: doneSets });
-  save(); stopRest(); session = null; view = 'progreso'; render();
+  save(); stopRest(); soltarWakeLock(); session = null; view = 'progreso'; render();
   toast(doneSets.length ? '💪 Sesión guardada. ¡Buen trabajo!' : 'Sesión cerrada');
+}
+/* El descanso se calcula con la hora de fin, no restando segundos:
+   si el móvil se bloquea y el intervalo se frena, al volver el tiempo
+   restante es el real y el descanso no se alarga. */
+function restRemainingMs() {
+  if (!restTimer) return 0;
+  return restTimer.paused ? restTimer.remainingMs : Math.max(0, restTimer.endAt - Date.now());
+}
+function tickRest() {
+  if (!restTimer || restTimer.paused) return;
+  if (restRemainingMs() <= 0) { restDone(); return; }
+  drawTimer();
 }
 function startRest(seconds) {
   stopRest();
-  restTimer = { remaining: seconds, total: seconds, paused: false, interval: null };
-  restTimer.interval = setInterval(() => {
-    if (!restTimer || restTimer.paused) return;
-    restTimer.remaining -= 1;
-    if (restTimer.remaining <= 0) { restDone(); return; }
-    drawTimer();
-  }, 1000);
+  restTimer = { endAt: Date.now() + seconds * 1000, remainingMs: seconds * 1000, total: seconds, paused: false, interval: null };
+  restTimer.interval = setInterval(tickRest, 250);
   drawTimer();
 }
 function drawTimer() {
   const slot = $('#timerSlot'); if (!slot || !restTimer) return;
-  const m = Math.floor(restTimer.remaining / 60), s = restTimer.remaining % 60;
+  const restante = Math.ceil(restRemainingMs() / 1000);
+  const m = Math.floor(restante / 60), s = restante % 60;
   slot.innerHTML = '<div class="timer"><div>DESCANSANDO…</div><div class="t">' + m + ':' + String(s).padStart(2, '0') + '</div>'
     + '<div class="row"><button class="btn" id="tPause" type="button">' + (restTimer.paused ? '▶ Seguir' : '⏸ Pausar') + '</button>'
     + '<button class="btn" id="tPlus" type="button">+30 s</button>'
     + '<button class="btn" id="tSkip" type="button">Saltar descanso</button></div></div>';
-  $('#tPause').onclick = () => { restTimer.paused = !restTimer.paused; drawTimer(); };
-  $('#tPlus').onclick = () => { restTimer.remaining += 30; drawTimer(); };
+  $('#tPause').onclick = () => {
+    if (restTimer.paused) { restTimer.endAt = Date.now() + restTimer.remainingMs; restTimer.paused = false; }
+    else { restTimer.remainingMs = restRemainingMs(); restTimer.paused = true; }
+    drawTimer();
+  };
+  $('#tPlus').onclick = () => {
+    if (restTimer.paused) restTimer.remainingMs += 30000; else restTimer.endAt += 30000;
+    drawTimer();
+  };
   $('#tSkip').onclick = () => { stopRest(); const sl = $('#timerSlot'); if (sl) sl.innerHTML = ''; };
 }
 function stopRest() { if (restTimer) { clearInterval(restTimer.interval); restTimer = null; } }
+let _audioCtx = null;   // un solo sistema de audio reutilizado en todos los avisos
+function audioCtx() {
+  try {
+    if (!_audioCtx) _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (_audioCtx.state === 'suspended') _audioCtx.resume();
+    return _audioCtx;
+  } catch (e) { return null; }
+}
 function restDone() {
   stopRest();
   const slot = $('#timerSlot');
   if (slot) slot.innerHTML = '<div class="timer"><div class="t">¡A por la siguiente serie! 💪</div></div>';
   try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = audioCtx(); if (!ctx) throw new Error('sin audio');
     [0, 0.35, 0.7].forEach((t) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
@@ -1538,7 +1593,7 @@ function openHelp() {
     + sec('13. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
     + sec('14. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
     + '<p class="muted small">Esta app orienta sobre hábitos saludables; no diagnostica ni sustituye a tu médico.</p>'
-    + '<p class="muted small"><a href="https://mitaka007.github.io/fitness/privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
+    + '<p class="muted small"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
     + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong> · ' + APP_VERSION + '</p>'
     + '<button class="btn btn-primary btn-block" id="helpClose" type="button">Cerrar ayuda</button>');
   $('#helpClose').onclick = closeModal;
