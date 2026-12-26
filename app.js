@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 17.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 18.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 17';
+const APP_VERSION = 'Versión 18';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -31,7 +31,7 @@ function defaultState() {
     lastWeights: {},             // ejercicio -> {kg, reps, sets}
     reminders: { workout: true, weigh: true, bp: true, meds: true, cycle: true },
     goals: [],
-    trainer: { enabled: false, voice: false, checkins: {}, history: [], nextAdjust: 0 }
+    trainer: { enabled: false, voice: false, checkins: {}, history: [], nextAdjust: 0, pace: 'normal' }
   };
 }
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -64,6 +64,7 @@ let view = 'hoy';
 let planTab = 'entreno';
 let session = null;      // sesión guiada en curso
 let restTimer = null;    // {end, interval, paused, remaining}
+let repCount = null;     // cuenta de repeticiones narrada {timer,n,target,unidad,i,j}
 let bpPhotoURL = null;   // solo en memoria, no se guarda la foto
 let wakeLock = null;     // pantalla encendida durante la sesión guiada
 async function pedirWakeLock() {
@@ -215,17 +216,87 @@ function trainerToday() {
   const t = S.trainer || {};
   return (t.checkins || {})[todayISO()] || null;
 }
-function trainerSpeak(text) {
+/* Voz del móvil con textos de Muse: no es vídeo real ni Muse en directo.
+   Cada locución cancela la anterior para que nunca se solapen dos voces. */
+function speakRaw(text, rate) {
   try {
-    if (!S.trainer || !S.trainer.voice) return;
-    if (!('speechSynthesis' in window)) return;
+    if (!('speechSynthesis' in window)) return false;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'es-ES'; u.rate = 0.95;
+    u.lang = 'es-ES'; u.rate = rate || 0.95;
     const voz = (window.speechSynthesis.getVoices() || []).find((v) => /^es/i.test(v.lang));
     if (voz) u.voice = voz;
     window.speechSynthesis.speak(u);
-  } catch (e) { /* sin voz: los mensajes siguen en pantalla */ }
+    return true;
+  } catch (e) { return false; }
+}
+function trainerSpeak(text) {
+  if (!S.trainer || !S.trainer.voice) return false;
+  return speakRaw(text);
+}
+function stopSpeech() {
+  stopRepCount();
+  try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+}
+/* Narración de un ejercicio: nombre, series × repeticiones, peso y clave técnica. */
+function narrationText(e, item) {
+  const w = startWeight(e);
+  const cue = (TECH_CUES[e.id] || [])[0] || '';
+  const nSets = item ? item.sets.length : e.sets;
+  const kg = item && item.sets[0] && item.sets[0].kg !== '' && item.sets[0].kg != null ? item.sets[0].kg : null;
+  let peso;
+  if (kg != null) peso = 'Peso de hoy: ' + String(kg).replace('.', ',') + ' kilos' + (e.unit === 'mancuerna' ? ' por mancuerna' : '') + '.';
+  else if (w) peso = 'Peso para empezar: entre ' + w.lo + ' y ' + w.hi + ' kilos ' + w.unit + '. Empieza por el extremo bajo.';
+  else peso = 'Con tu peso corporal.';
+  return e.name + '. ' + nSets + ' series de ' + e.reps + ' repeticiones. ' + peso
+    + ' Descanso de ' + e.rest + ' segundos entre series. ' + e.how
+    + (cue ? ' Clave de técnica: ' + cue : '');
+}
+function narrateExercise(e, item) { return trainerSpeak(narrationText(e, item)); }
+/* Objetivo de la cuenta: extremo alto del rango; en plancha, segundos del extremo bajo. */
+function repTarget(e) {
+  const nums = String(e.reps).match(/\d+/g);
+  if (!nums) return { n: 10, unidad: 'repeticiones' };
+  if (/seg/.test(e.reps)) return { n: parseInt(nums[0], 10), unidad: 'segundos' };
+  return { n: parseInt(nums[nums.length - 1], 10), unidad: 'repeticiones' };
+}
+const PACE_MS = { lento: 4000, normal: 3000, rapido: 2000 };
+function drawRepCount() {
+  const slot = $('#countSlot'); if (!slot) return;
+  if (!repCount) { slot.innerHTML = ''; return; }
+  slot.innerHTML = '<div class="card accent"><strong>🎙 Muse cuenta: ' + repCount.n + ' de ' + repCount.target + ' ' + repCount.unidad + '</strong>'
+    + '<div class="row" style="margin-top:8px"><button class="btn" id="countStop" type="button">⏹ Parar la cuenta</button>'
+    + '<button class="btn btn-primary" id="countDone" type="button">✅ Serie hecha</button></div></div>';
+  $('#countStop').onclick = () => { stopSpeech(); drawRepCount(); toast('Cuenta parada'); };
+  $('#countDone').onclick = () => {
+    const i = repCount.i, j = repCount.j; stopSpeech();
+    const b = document.querySelector('[data-done="' + i + '-' + j + '"]');
+    if (b && session && !session.items[i].sets[j].done) b.click(); else drawRepCount();
+  };
+}
+function stopRepCount() { if (repCount) { clearInterval(repCount.timer); repCount = null; } }
+/* Cuenta en voz alta con ritmo ajustable; en pantalla siempre se ve el número. */
+function startRepCount(i, j) {
+  const item = session.items[i]; const e = findExercise(item.exId);
+  const t = repTarget(e);
+  stopSpeech();
+  repCount = { n: 0, target: t.n, unidad: t.unidad, i: i, j: j, timer: null };
+  const pace = PACE_MS[(S.trainer && S.trainer.pace) || 'normal'] || 3000;
+  const step = () => {
+    if (!repCount) return;
+    repCount.n += 1;
+    drawRepCount();
+    if (repCount.n >= repCount.target) {
+      const unidad = repCount.unidad; stopRepCount(); drawRepCount();
+      trainerSpeak('¡' + t.n + '! Serie completada: ' + t.n + ' ' + unidad + '. Marca la serie como hecha y descansa.');
+      toast('✅ Serie completada: ' + t.n + ' ' + unidad);
+      return;
+    }
+    trainerSpeak(String(repCount.n));
+  };
+  trainerSpeak('Cuenta conmigo: ' + t.n + ' ' + t.unidad + '. Empieza…');
+  drawRepCount();
+  repCount.timer = setInterval(step, t.unidad === 'segundos' ? 1000 : pace);
 }
 function trainerCard() {
   const t = S.trainer || { enabled: false, voice: false };
@@ -242,7 +313,11 @@ function trainerCard() {
   h += '<div class="checkrow"><input type="checkbox" id="trainerOn" ' + (t.enabled ? 'checked' : '') + '>'
     + '<label for="trainerOn"><strong>Modo entrenador personal</strong></label></div>'
     + '<div class="checkrow"><input type="checkbox" id="trainerVoice" ' + (t.voice ? 'checked' : '') + '>'
-    + '<label for="trainerVoice">Voz del entrenador (si tu navegador la soporta)</label></div>'
+    + '<label for="trainerVoice">Voz del entrenador: narra cada ejercicio y cuenta tus repeticiones (si tu navegador la soporta)</label></div>'
+    + '<div class="checkrow"><label for="trainerPace">Ritmo de la cuenta</label>'
+    + '<select id="trainerPace">'
+    + [['lento','Lento (4 s)'],['normal','Normal (3 s)'],['rapido','Rápido (2 s)']].map(([v,l]) => '<option value="' + v + '"' + ((t.pace || 'normal') === v ? ' selected' : '') + '>' + l + '</option>').join('')
+    + '</select></div>'
     + '</div>';
   return h;
 }
@@ -259,8 +334,10 @@ function bindTrainerCard() {
     if (voz.checked) {
       if (!('speechSynthesis' in window)) toast('Tu navegador no soporta voz; los mensajes seguirán en pantalla');
       else trainerSpeak('Voz del entrenador activada.');
-    } else { try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {} }
+    } else stopSpeech();
   };
+  const ritmo = $('#trainerPace');
+  if (ritmo) ritmo.onchange = () => { S.trainer.pace = ritmo.value; save(); toast('Ritmo de cuenta: ' + ritmo.options[ritmo.selectedIndex].text); };
 }
 function trainerCheckin(day, onReady) {
   const sel = { sleep: 'regular', energy: 'normal', pain: 'ninguno' };
@@ -1084,6 +1161,8 @@ function exerciseModal(id, onClose) {
     + angles.map(([a, l]) => '<button class="btn' + (a === angle ? ' btn-primary' : '') + '" data-angle="' + a + '" type="button">' + l + '</button>').join('')
     + '</div>'
     + '<div class="row" style="margin:10px 0"><button class="btn btn-block" id="mqPause" type="button">⏸ Pausar</button></div>'
+    + '<div class="row" style="margin:10px 0"><button class="btn btn-primary btn-block btn-big" id="mqNarrate" type="button">🎙 Escuchar narración de Muse</button></div>'
+    + '<p class="muted small">Voz de tu móvil con textos de Muse: no es un vídeo real ni Muse en directo.</p>'
     + '<p><span class="chip">' + e.sets + ' series × ' + esc(e.reps) + '</span>'
     + '<span class="chip">Descanso ' + e.rest + ' s</span><span class="chip">' + esc(e.muscle) + '</span></p>'
     + (w ? '<p style="font-size:1.15rem"><strong>Peso para empezar: ' + w.lo + '–' + w.hi + ' kg</strong> ' + w.unit + '</p>'
@@ -1107,7 +1186,10 @@ function exerciseModal(id, onClose) {
     if (svg.pauseAnimations) { if (paused) svg.pauseAnimations(); else svg.unpauseAnimations(); }
     $('#mqPause').textContent = paused ? '▶ Seguir' : '⏸ Pausar';
   };
-  const close = () => { if (onClose) onClose(); else closeModal(); };
+  $('#mqNarrate').onclick = () => {
+    if (!speakRaw(narrationText(e, null))) toast('Tu navegador no soporta voz; lee la técnica en pantalla');
+  };
+  const close = () => { stopSpeech(); if (onClose) onClose(); else closeModal(); };
   $('#mqClose').onclick = close;
   $('#mqClose2').onclick = close;
 }
@@ -1149,7 +1231,10 @@ function beginSession(day, decision, checkin) {
     })
   };
   view = 'sesion'; render(); window.scrollTo(0, 0); pedirWakeLock();
-  if (session.trainer) trainerSpeak(trainerSessionMessage());
+  if (session.trainer) {
+    const primero = session.items[0];
+    trainerSpeak(trainerSessionMessage() + ' ' + narrationText(findExercise(primero.exId), primero));
+  }
 }
 function sessionView() {
   if (!session) return '<h1>Sin sesión en curso</h1><button class="btn btn-primary" data-go="plan" type="button">Ir al plan</button>';
@@ -1160,7 +1245,7 @@ function sessionView() {
       + '<div class="checkrow"><input type="checkbox" id="trainerVoice" ' + (S.trainer.voice ? 'checked' : '') + '>'
       + '<label for="trainerVoice">Voz del entrenador</label></div></div>';
   }
-  h += '<div id="timerSlot"></div>';
+  h += '<div id="timerSlot"></div><div id="countSlot"></div>';
   session.items.forEach((item, i) => {
     const e = findExercise(item.exId);
     h += '<div class="card"><div class="exercise" data-ex="' + e.id + '">' + mannequin(e)
@@ -1172,6 +1257,13 @@ function sessionView() {
         + '<input type="number" min="0" inputmode="numeric" placeholder="reps" value="' + esc(s.reps) + '" data-reps="' + i + '-' + j + '" aria-label="Repeticiones serie ' + (j + 1) + '">'
         + '<button class="btn done-btn' + (s.done ? ' btn-primary' : '') + '" data-done="' + i + '-' + j + '" type="button">' + (s.done ? '✅ Hecha' : 'Hecha') + '</button></div>';
     });
+    if (session.trainer) {
+      const jNext = item.sets.findIndex((s) => !s.done);
+      h += '<div class="row" style="margin:8px 0">'
+        + '<button class="btn" data-narrate="' + i + '" type="button">🎙 Escuchar ejercicio</button>'
+        + (jNext >= 0 ? '<button class="btn btn-primary" data-count="' + i + '-' + jNext + '" type="button">🔢 Contar serie ' + (jNext + 1) + ' con Muse</button>' : '')
+        + '</div>';
+    }
     const adv = progressionAdvice(e);
     if (adv) h += '<p class="muted small">' + esc(adv) + '</p>';
     h += '<button class="btn btn-ghost" data-swap="' + i + '" type="button">Cambiar ejercicio (duele / falta material)</button></div>';
@@ -1197,13 +1289,33 @@ function bindSession() {
     const set = session.items[i].sets[j];
     set.done = !set.done;
     const e = findExercise(session.items[i].exId);
+    stopSpeech();
     render();
-    if (set.done) { startRest(e.rest); if (session.trainer) trainerSpeak(trainerSessionMessage()); }
+    if (set.done) {
+      startRest(e.rest);
+      if (session.trainer) {
+        const sig = session.items.find((it) => it.sets.some((s) => !s.done));
+        trainerSpeak(trainerSessionMessage() + (sig ? ' ' + narrationText(findExercise(sig.exId), sig) : ''));
+      }
+    }
   });
-  $$('[data-swap]').forEach((b) => b.onclick = () => swapExercise(parseInt(b.dataset.swap, 10)));
+  $$('[data-swap]').forEach((b) => b.onclick = () => { stopSpeech(); swapExercise(parseInt(b.dataset.swap, 10)); });
+  $$('[data-narrate]').forEach((b) => b.onclick = () => {
+    const item = session.items[+b.dataset.narrate];
+    if (!narrateExercise(findExercise(item.exId), item)) {
+      if (!S.trainer.voice) toast('Activa la voz del entrenador para escuchar la narración');
+      else toast('Tu navegador no soporta voz; los mensajes siguen en pantalla');
+    }
+  });
+  $$('[data-count]').forEach((b) => b.onclick = () => {
+    const [i, j] = b.dataset.count.split('-').map(Number);
+    if (!S.trainer.voice) { toast('Activa la voz del entrenador para contar en voz alta'); return; }
+    startRepCount(i, j);
+  });
+  drawRepCount();
   const fin = $('#finishSession'); if (fin) fin.onclick = finishSession;
   const can = $('#cancelSession'); if (can) can.onclick = () => {
-    if (confirm('¿Cancelar la sesión sin guardar?')) { stopRest(); soltarWakeLock(); session = null; view = 'plan'; render(); }
+    if (confirm('¿Cancelar la sesión sin guardar?')) { stopSpeech(); stopRest(); soltarWakeLock(); session = null; view = 'plan'; render(); }
   };
   if (restTimer) drawTimer();
 }
@@ -1251,7 +1363,7 @@ function finishSession() {
       setsDone: doneSets.length, setsTotal: totalSets, nextAdjust: resumen.nextAdjust });
     S.trainer.nextAdjust = resumen.nextAdjust;
   }
-  save(); stopRest(); soltarWakeLock(); session = null; view = 'progreso'; render();
+  save(); stopSpeech(); stopRest(); soltarWakeLock(); session = null; view = 'progreso'; render();
   if (conEntrenador) {
     openModal('<h2>🧠 Resumen de tu entrenador</h2><p>' + esc(resumen.texto) + '</p><p>' + esc(resumen.manana) + '</p>'
       + '<p class="muted small">' + TRAINER_SIGN + '. Si algo te dolió de verdad, díselo a un profesional, no solo a la app.</p>'
@@ -1582,12 +1694,12 @@ function devicesCard() {
     + '<div class="muted small">Conexión: ' + esc(via) + '<br>Aporta: ' + esc(data) + '</div></div>'
     + '<span class="chip">' + esc(status) + '</span></div>';
   return '<div class="card"><h2>⌚ Dispositivos</h2>'
-    + '<p class="muted small">Esta versión web/PWA aún no lee Health Connect ni se conecta directamente por Bluetooth: apunta los datos a mano. La lectura automática del Galaxy Watch llegará con la versión Android. El tutorial de sincronización está en <strong>Ayuda → 11. Cómo sincronizar tu Galaxy Watch</strong>. Modelos previstos:</p>'
+    + '<p class="muted small">Esta versión web/PWA aún no lee Health Connect ni se conecta directamente por Bluetooth: apunta los datos a mano. La lectura automática del Galaxy Watch llegará con la versión Android. Tutoriales en <strong>Ayuda → 12. Cómo sincronizar tu Galaxy Watch</strong> y <strong>13. Cómo emparejar y usar tu báscula</strong>. Modelos previstos:</p>'
     + dev('⌚', 'Samsung Galaxy Watch (Watch4 a Watch9/Ultra2) / Galaxy Fit3', 'Samsung Health → Health Connect → app Android', 'pasos, sueño, pulso y entrenamientos (con su distancia y calorías)', 'Android')
     + dev('❤️', 'Polar H10 (banda de pecho)', 'Bluetooth estándar', 'frecuencia cardíaca precisa entrenando', 'Pendiente')
     + dev('🩺', 'Beurer BM 54', 'Bluetooth estándar de presión arterial', 'tensión y pulso automáticos', 'Pendiente')
     + dev('🩺', 'Beurer BM 28 (el tuyo)', 'Sin Bluetooth: foto de la pantalla + confirmar cifras', 'tensión y pulso', 'Manual')
-    + dev('⚖️', 'Medisana BS 444 Connect (recomendada)', 'Bluetooth directo', 'peso y composición corporal', 'Pendiente')
+    + dev('⚖️', 'Medisana BS 444 Connect (recomendada)', 'Bluetooth directo; hoy se apunta a mano (tutorial en Ayuda → 13)', 'peso, grasa, músculo y agua (orientativos)', 'Manual')
     + dev('⚖️', 'Alternativas: Xiaomi Mi Body Composition Scale 2 · Beurer BF 700', 'Bluetooth directo', 'peso y composición corporal', 'Pendiente')
     + '<p class="muted small">⚠ La Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.</p></div>';
 }
@@ -1786,9 +1898,9 @@ function openHelp() {
   openModal('<h2>❓ Ayuda</h2><p class="muted">Guía sencilla de tu app. Tus datos se guardan solo en este móvil.</p>'
     + sec('1. Tu perfil', 'En <strong>Perfil</strong> pones tu nombre, edad, altura, peso, actividad, experiencia, días, material y objetivo. Con eso la app calcula tu entrenamiento, tus pesos para empezar y tu comida orientativa. Si eliges «Mujer», la app cambia a aspecto rosa 🌹, el maniquí es mujer y los pesos se adaptan.')
     + sec('2. Pantalla Hoy', 'Ves tus 3 prioridades: pasos, peso y proteína. Con los botones grandes apuntas <strong>+ Pasos</strong>, <strong>+ Peso</strong> o empiezas a <strong>Entrenar</strong>. Ahí también marcas tu medicación del día.')
-    + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado a pantalla completa, con tres ángulos (de frente, de lado y de arriba), pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo.')
+    + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado a pantalla completa, con tres ángulos (de frente, de lado y de arriba), pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo. Con el botón <strong>🎙 Escuchar narración de Muse</strong> tu móvil te lee el ejercicio y sus claves de técnica: es la voz del móvil con textos de Muse, no un vídeo real ni Muse en directo.')
     + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
-    + sec('5. Entrenador personal gobernado por Muse', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan</strong> con el interruptor «Modo entrenador personal». Cada día de entreno, al empezar la sesión guiada, te hará un mini chequeo con botones grandes: cómo dormiste, tu energía y si tienes agujetas o dolor. Con eso ajusta la sesión: <strong>suave</strong> (una serie menos y pesos más ligeros), <strong>normal</strong> o <strong>fuerte</strong> (pesos un 5 % más altos, sin pasar de tu rango prudente). Si marcas <strong>dolor agudo o articular</strong>, te recomendará descanso o movilidad suave: hazle caso y, si el dolor sigue, consulta a un profesional sanitario. Durante la sesión verás sus mensajes en pantalla (ánimo, técnica y siguiente ejercicio) y al terminar te dejará un resumen con consejo para mañana. La <strong>voz</strong> es opcional: actívala con su interruptor y te hablará en español si tu navegador lo soporta; si no, los mensajes seguirán en pantalla. Es lógica diseñada por Muse dentro de la app: no es Muse en directo ni supervisión médica, y no sustituye a un entrenador ni a tu médico.')
+    + sec('5. Entrenador personal gobernado por Muse', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan</strong> con el interruptor «Modo entrenador personal». Cada día de entreno, al empezar la sesión guiada, te hará un mini chequeo con botones grandes: cómo dormiste, tu energía y si tienes agujetas o dolor. Con eso ajusta la sesión: <strong>suave</strong> (una serie menos y pesos más ligeros), <strong>normal</strong> o <strong>fuerte</strong> (pesos un 5 % más altos, sin pasar de tu rango prudente). Si marcas <strong>dolor agudo o articular</strong>, te recomendará descanso o movilidad suave: hazle caso y, si el dolor sigue, consulta a un profesional sanitario. Durante la sesión verás sus mensajes en pantalla (ánimo, técnica y siguiente ejercicio) y al terminar te dejará un resumen con consejo para mañana. La <strong>voz</strong> es opcional: actívala con su interruptor y te hablará en español si tu navegador lo soporta; si no, los mensajes seguirán en pantalla. Con la voz activada, Muse <strong>narra cada ejercicio</strong> (nombre, series, peso y clave técnica) y con el botón <strong>🔢 Contar serie con Muse</strong> te <strong>cuenta las repeticiones en voz alta</strong> al ritmo que elijas (lento, normal o rápido); puedes parar la cuenta cuando quieras y marcar la serie como hecha. Es la voz de tu móvil con textos de Muse, no un vídeo real. Es lógica diseñada por Muse dentro de la app: no es Muse en directo ni supervisión médica, y no sustituye a un entrenador ni a tu médico.')
     + sec('6. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
     + sec('7. Progreso', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana.')
     + sec('8. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
@@ -1796,9 +1908,10 @@ function openHelp() {
     + sec('10. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
     + sec('11. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web/PWA aún no lee Health Connect ni se conecta por Bluetooth: apunta los datos a mano. La lectura automática llegará con la versión Android.')
     + sec('12. Cómo sincronizar tu Galaxy Watch', '<strong>Compatible:</strong> Galaxy Watch4, 4 Classic, 5, 5 Pro, 6, 6 Classic, FE, 7, Ultra, 8, 8 Classic, 9 y Ultra2, siempre que Samsung Health comparta con Health Connect en tu móvil.<br><br><strong>Paso 1. En Samsung Health:</strong> abre Samsung Health → Ajustes → Health Connect. Activa la sincronización y comparte <strong>pasos, frecuencia cardiaca, sueño y ejercicio</strong>.<br><strong>Paso 2. En la app Android de ELDOMTECS Salud:</strong> entra en Salud → Dispositivos → Galaxy Watch → Conectar con Health Connect y permite la lectura de esos datos. En esta versión web/PWA ese botón aún no lee datos: la lectura automática es de la versión Android.<br><strong>Paso 3. Comprobar que sincroniza:</strong> mira los pasos de hoy en Samsung Health y compáralos con los de la app. Si no coinciden, abre Samsung Health para forzar la sincronización, espera unos minutos y vuelve a abrir la app. Revisa también en Ajustes de Android → Health Connect → Permisos que Samsung Health puede escribir y ELDOMTECS Salud puede leer.<br><br><strong>Qué datos llegan:</strong> pasos, sueño, frecuencia cardiaca y entrenamientos, con la distancia y las calorías de cada ejercicio.<br><strong>Qué no llega por esta vía:</strong> la frecuencia cardiaca en reposo y la distancia diaria fuera de ejercicio no pasan por Health Connect desde Samsung Health; si la app estima algo parecido de noche, irá etiquetado como estimación, nunca como dato del reloj. ECG, tensión arterial y composición corporal propietarios de Samsung tampoco pasan de forma fiable, así que no se prometen en la app. Apunta a mano lo que falte; la edición manual siempre seguirá disponible.')
-    + sec('13. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
-    + sec('14. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
-    + sec('15. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
+    + sec('13. Cómo emparejar y usar tu báscula', '<strong>Báscula recomendada:</strong> Medisana BS 444 Connect, por Bluetooth directo. <strong>Ojo:</strong> la Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.<br><br><strong>Paso 1. Encender:</strong> pon la báscula sobre suelo duro y plano (nunca alfombra), pulsa o súbete un segundo para despertarla y espera a que marque 0,0.<br><strong>Paso 2. Emparejar:</strong> en tu móvil activa el Bluetooth. La primera vez, sigue las instrucciones de la báscula para ponerla en modo emparejamiento y selecciónala cuando aparezca; si pide PIN, prueba 0000 o 1234 según su manual. No la emparejes desde los ajustes de Bluetooth si su manual dice que se enlaza desde la app: cada modelo manda.<br><strong>Paso 3. Pesarte bien:</strong> por la mañana, tras ir al baño y antes de desayunar, descalzo, siempre en el mismo sitio y a la misma hora. Súbete, quédate quieto con los pies en los electrodos y espera a que el número se fije. La composición corporal (grasa, músculo, agua) necesita pies descalzos y es solo orientativa: cambia con la hidratación, no te obsesiones con un día suelto, mira la tendencia de semanas.<br><strong>Paso 4. Apuntarlo:</strong> en esta versión web/PWA la báscula aún no se conecta sola: apunta peso, grasa, músculo y agua a mano en <strong>Hoy → + Peso</strong> o en Progreso. La lectura automática por Bluetooth llegará con la versión Android; hasta entonces, el dato a mano manda igual.')
+    + sec('14. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
+    + sec('15. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
+    + sec('16. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
     + '<p class="muted small">Esta app orienta sobre hábitos saludables; no diagnostica ni sustituye a tu médico.</p>'
     + '<p class="muted small"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
     + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong> · ' + APP_VERSION + '</p>'
