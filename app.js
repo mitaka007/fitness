@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 16.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 17.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 16';
+const APP_VERSION = 'Versión 17';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -30,7 +30,8 @@ function defaultState() {
     sessions: [],                // {date, title, sets:[{ex, kg, reps}]}
     lastWeights: {},             // ejercicio -> {kg, reps, sets}
     reminders: { workout: true, weigh: true, bp: true, meds: true, cycle: true },
-    goals: []
+    goals: [],
+    trainer: { enabled: false, voice: false, checkins: {}, history: [], nextAdjust: 0 }
   };
 }
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -184,6 +185,161 @@ function progressionAdvice(ex) {
   if (last.reps >= maxReps) return 'La última vez llegaste al tope de repeticiones: prueba a subir un poco el peso (0,5–2,5 kg) si la técnica fue buena.';
   if (last.reps < parseInt(ex.reps, 10)) return 'La última vez costó llegar al mínimo: mantén o baja un poco el peso hasta dominarlo.';
   return 'Mantén este peso hasta llegar al tope de repeticiones en todas las series.';
+}
+
+/* ---------------- Entrenador personal gobernado por Muse ----------------
+   Lógica diseñada por Muse dentro de la app: no es Muse en directo ni
+   supervisión médica. Ajusta la sesión del día según un mini chequeo
+   (sueño, energía, agujetas/dolor) y según cómo fue la sesión anterior.
+   Seguridad primero: dolor agudo/articular = descanso recomendado. */
+const TRAINER_SIGN = 'Entrenador personal · gobernado por Muse';
+function trainerDecision(checkin, nextAdjust) {
+  const c = checkin || {};
+  if (c.pain === 'agudo') {
+    return { intensity: 'descanso', setsDelta: 0, weightFactor: 0,
+      message: 'Hoy toca descanso o movilidad suave. Con dolor agudo o articular no se entrena: si el dolor sigue o empeora, consulta a un profesional sanitario.' };
+  }
+  let score = 0;
+  if (c.sleep === 'mal') score -= 2; else if (c.sleep === 'bien') score += 1;
+  if (c.energy === 'baja') score -= 2; else if (c.energy === 'alta') score += 1;
+  if (c.pain === 'agujetas') score -= 1;
+  score += Math.max(-1, Math.min(1, nextAdjust || 0));
+  if (score <= -2) return { intensity: 'suave', setsDelta: -1, weightFactor: 0.85,
+    message: 'Hoy sesión suave: una serie menos por ejercicio y pesos algo más ligeros. Moverte sí, castigarte no.' };
+  if (score >= 2) return { intensity: 'fuerte', setsDelta: 0, weightFactor: 1.05,
+    message: 'Vienes bien: hoy apretamos un poco, pesos un 5 % más altos sin pasar de tu rango prudente. Técnica perfecta o no cuenta.' };
+  return { intensity: 'normal', setsDelta: 0, weightFactor: 1,
+    message: 'Sesión normal, como está en el plan. Calienta 5 minutos y a por ella.' };
+}
+function trainerToday() {
+  const t = S.trainer || {};
+  return (t.checkins || {})[todayISO()] || null;
+}
+function trainerSpeak(text) {
+  try {
+    if (!S.trainer || !S.trainer.voice) return;
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'es-ES'; u.rate = 0.95;
+    const voz = (window.speechSynthesis.getVoices() || []).find((v) => /^es/i.test(v.lang));
+    if (voz) u.voice = voz;
+    window.speechSynthesis.speak(u);
+  } catch (e) { /* sin voz: los mensajes siguen en pantalla */ }
+}
+function trainerCard() {
+  const t = S.trainer || { enabled: false, voice: false };
+  const hoy = trainerToday();
+  let h = '<div class="card accent trainer-card"><h2>🧠 ' + TRAINER_SIGN + '</h2>';
+  if (!t.enabled) {
+    h += '<p>Actívalo y cada día de entreno te haré un mini chequeo (sueño, energía y agujetas) para ajustar la sesión: suave, normal o fuerte. Durante la sesión te acompaño con mensajes y, si quieres, con voz.</p>'
+      + '<p class="muted small">Es lógica diseñada por Muse dentro de la app, no Muse en directo ni supervisión médica.</p>';
+  } else {
+    h += '<p>Estoy al mando de tu sesión. ' + (hoy
+      ? 'Chequeo de hoy hecho: sesión <strong>' + esc(hoy.intensity) + '</strong>.'
+      : 'Al empezar la sesión guiada te haré el mini chequeo de hoy.') + '</p>';
+  }
+  h += '<div class="checkrow"><input type="checkbox" id="trainerOn" ' + (t.enabled ? 'checked' : '') + '>'
+    + '<label for="trainerOn"><strong>Modo entrenador personal</strong></label></div>'
+    + '<div class="checkrow"><input type="checkbox" id="trainerVoice" ' + (t.voice ? 'checked' : '') + '>'
+    + '<label for="trainerVoice">Voz del entrenador (si tu navegador la soporta)</label></div>'
+    + '</div>';
+  return h;
+}
+function bindTrainerCard() {
+  const on = $('#trainerOn');
+  if (on) on.onchange = () => {
+    S.trainer.enabled = on.checked; save(); render();
+    toast(on.checked ? '🧠 Entrenador activado. ¡A entrenar!' : 'Entrenador desactivado');
+    if (on.checked) trainerSpeak('Entrenador personal activado. Al empezar la sesión te haré el chequeo de hoy.');
+  };
+  const voz = $('#trainerVoice');
+  if (voz) voz.onchange = () => {
+    S.trainer.voice = voz.checked; save();
+    if (voz.checked) {
+      if (!('speechSynthesis' in window)) toast('Tu navegador no soporta voz; los mensajes seguirán en pantalla');
+      else trainerSpeak('Voz del entrenador activada.');
+    } else { try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {} }
+  };
+}
+function trainerCheckin(day, onReady) {
+  const sel = { sleep: 'regular', energy: 'normal', pain: 'ninguno' };
+  const grupo = (campo, titulo, opciones) => '<h3>' + titulo + '</h3><div class="checkin-row" data-campo="' + campo + '">'
+    + opciones.map(([v, l]) => '<button class="btn checkin-btn' + (sel[campo] === v ? ' btn-primary' : '') + '" data-valor="' + v + '" type="button">' + l + '</button>').join('')
+    + '</div>';
+  openModal('<h2>🧠 ' + TRAINER_SIGN + '</h2>'
+    + '<p>Mini chequeo antes de entrenar. Sé sincero: con esto ajusto tu sesión de hoy.</p>'
+    + grupo('sleep', '¿Cómo dormiste anoche?', [['mal', '😴 Mal'], ['regular', '😐 Regular'], ['bien', '😀 Bien']])
+    + grupo('energy', '¿Cómo está tu energía?', [['baja', '🪫 Baja'], ['normal', '🔋 Normal'], ['alta', '⚡ Alta']])
+    + grupo('pain', '¿Agujetas o dolor?', [['ninguno', '✅ Nada'], ['agujetas', '💪 Agujetas'], ['agudo', '⚠️ Dolor agudo/articular']])
+    + '<button class="btn btn-primary btn-block btn-big" id="checkinGo" type="button" style="margin-top:14px">Empezar con mi entrenador</button>'
+    + '<button class="btn btn-block" id="checkinCancel" type="button" style="margin-top:10px">Ahora no</button>');
+  $$('.checkin-row').forEach((row) => {
+    $$('.checkin-btn', row).forEach((b) => b.onclick = () => {
+      sel[row.dataset.campo] = b.dataset.valor;
+      $$('.checkin-btn', row).forEach((x) => x.classList.toggle('btn-primary', x === b));
+    });
+  });
+  $('#checkinCancel').onclick = closeModal;
+  $('#checkinGo').onclick = () => {
+    const decision = trainerDecision(sel, S.trainer.nextAdjust);
+    S.trainer.checkins[todayISO()] = { sleep: sel.sleep, energy: sel.energy, pain: sel.pain, intensity: decision.intensity };
+    save();
+    if (decision.intensity === 'descanso') {
+      S.trainer.history.push({ date: todayISO(), title: day.title, intensity: 'descanso', setsDone: 0, setsTotal: 0 });
+      S.trainer.nextAdjust = -1; save();
+      openModal('<h2>🧠 Tu entrenador dice: descanso</h2><p>' + esc(decision.message) + '</p>'
+        + '<p>Camina suave, movilidad sin dolor y duerme bien. Mañana lo revisamos.</p>'
+        + '<button class="btn btn-primary btn-block btn-big" id="restOk" type="button">Entendido, hoy descanso</button>'
+        + '<button class="btn btn-block" id="restSoft" type="button" style="margin-top:10px">Aun así, sesión muy suave bajo mi responsabilidad</button>');
+      trainerSpeak('Hoy toca descanso. ' + decision.message);
+      $('#restOk').onclick = () => { closeModal(); render(); };
+      $('#restSoft').onclick = () => {
+        closeModal();
+        onReady({ intensity: 'suave', setsDelta: -1, weightFactor: 0.7,
+          message: 'Sesión muy suave bajo tu responsabilidad. Si el dolor aumenta, paras. Sin discusión.' }, sel);
+      };
+      return;
+    }
+    closeModal();
+    trainerSpeak(decision.message);
+    onReady(decision, sel);
+  };
+}
+function trainerSessionMessage() {
+  if (!session || !session.trainer) return '';
+  const total = session.items.reduce((a, it) => a + it.sets.length, 0);
+  const done = session.items.reduce((a, it) => a + it.sets.filter((s) => s.done).length, 0);
+  const actual = session.items.find((it) => it.sets.some((s) => !s.done));
+  if (!actual) return 'Todo marcado. Termina y guarda la sesión: te dejo el resumen.';
+  const e = findExercise(actual.exId);
+  const cue = (TECH_CUES[e.id] || [])[0] || '';
+  if (done === 0) return session.trainer.message + ' Empezamos con ' + e.name + '. ' + cue;
+  const quedan = total - done;
+  return 'Bien hecho: ' + done + ' de ' + total + ' series. Siguiente: ' + e.name + '. ' + cue
+    + (quedan <= 2 ? ' Ya casi está, no aflojes la técnica.' : '');
+}
+function trainerSummary(doneSets, totalSets) {
+  const ratio = totalSets ? doneSets / totalSets : 0;
+  const pain = session && session.trainer && session.trainer.checkin ? session.trainer.checkin.pain : 'ninguno';
+  let nextAdjust = 0, consejo;
+  if (pain === 'agudo' || ratio < 0.6) {
+    nextAdjust = -1;
+    consejo = 'La próxima sesión bajaremos un punto. Recuperar también es entrenar.';
+  } else if (ratio >= 0.9) {
+    nextAdjust = 1;
+    consejo = 'Completaste casi todo sin dolor: la próxima, si duermes y vienes bien, progresamos un poco.';
+  } else {
+    consejo = 'Sesión cumplida a medias, sin drama: la próxima mantenemos el nivel hasta completarla.';
+  }
+  const hace7 = addDays(todayISO(), -6);
+  const semana = S.sessions.filter((s) => s.date >= hace7).length;
+  const cp = caloriesProtein();
+  return { ratio, nextAdjust, semana,
+    texto: 'Hiciste ' + doneSets + ' de ' + totalSets + ' series (' + Math.round(ratio * 100) + ' %). '
+      + 'Esta semana llevas ' + semana + ' sesión(es) guardada(s). ' + consejo,
+    manana: 'Para mañana: camina tus pasos, apunta a ' + (cp ? cp.protein + ' g de proteína' : 'tu proteína objetivo')
+      + ' y duerme bien: el músculo se construye descansando.' };
 }
 
 /* ---------------- Maniquí animado anatómico (SVG + SMIL) ----------------
@@ -809,6 +965,7 @@ function hoyView() {
   }
   if (lowStock.length) h += '<div class="card amber"><strong>⚠ Pocas pastillas:</strong> '
     + lowStock.map((m) => esc(m.name) + ' (' + m.stock + ')').join(', ') + '. Pide reposición con tiempo.</div>';
+  h += trainerCard();
   h += '<div class="card"><h2>' + (trainToday ? 'Entrenamiento de hoy' : 'Hoy toca descanso') + '</h2>';
   if (trainToday) {
     h += '<p><strong>' + esc(trainToday.title) + '</strong></p>'
@@ -849,6 +1006,7 @@ function bindHoy() {
     startSession(days[Math.min(dow, days.length - 1)]);
   };
   $$('[data-med]').forEach((c) => c.onchange = () => toggleMed(c.dataset.med, c.dataset.time, c.checked));
+  bindTrainerCard();
   bindExerciseRows();
 }
 function quickSteps() {
@@ -894,7 +1052,7 @@ function planView() {
 }
 function trainingView() {
   const days = planDays();
-  let h = '<p class="muted">Toca un ejercicio para ver el maniquí en grande. El peso indicado es <strong>para empezar, en kg</strong>, no tu máximo: la primera sesión usa el extremo bajo.</p>';
+  let h = trainerCard() + '<p class="muted">Toca un ejercicio para ver el maniquí en grande. El peso indicado es <strong>para empezar, en kg</strong>, no tu máximo: la primera sesión usa el extremo bajo.</p>';
   days.forEach((d, i) => {
     h += '<div class="card"><h2>' + esc(d.title) + '</h2>'
       + d.exercises.map((e) => exerciseRow(e)).join('')
@@ -957,22 +1115,52 @@ function exerciseModal(id, onClose) {
 /* ---------------- Sesión guiada + temporizador ---------------- */
 function startSession(day) {
   if (!day) return;
+  if (S.trainer && S.trainer.enabled && !trainerToday()) {
+    trainerCheckin(day, (decision, checkin) => beginSession(day, decision, checkin));
+    return;
+  }
+  if (S.trainer && S.trainer.enabled) {
+    const hoy = trainerToday();
+    const decision = trainerDecision(hoy, S.trainer.nextAdjust);
+    if (decision.intensity === 'descanso') { trainerCheckin(day, (d, c) => beginSession(day, d, c)); return; }
+    beginSession(day, decision, hoy);
+    return;
+  }
+  beginSession(day, null, null);
+}
+function beginSession(day, decision, checkin) {
   session = {
     title: day.title, date: todayISO(),
-    items: day.exercises.map((e) => ({
-      exId: e.id,
-      sets: Array.from({ length: e.sets }, () => {
-        const last = S.lastWeights[e.id]; const w = startWeight(e);
-        return { kg: last ? last.kg : (w ? w.lo : ''), reps: last ? last.reps : '', done: false };
-      })
-    }))
+    trainer: decision ? { intensity: decision.intensity, message: decision.message, checkin: checkin } : null,
+    items: day.exercises.map((e) => {
+      const nSets = Math.max(1, e.sets + (decision ? decision.setsDelta : 0));
+      return {
+        exId: e.id,
+        sets: Array.from({ length: nSets }, () => {
+          const last = S.lastWeights[e.id]; const w = startWeight(e);
+          let kg = last ? last.kg : (w ? w.lo : '');
+          if (decision && kg !== '' && kg != null) {
+            kg = roundPlate(kg * decision.weightFactor);
+            if (decision.intensity === 'fuerte' && w && !last) kg = Math.min(w.hi, kg);
+          }
+          return { kg, reps: last ? last.reps : '', done: false };
+        })
+      };
+    })
   };
   view = 'sesion'; render(); window.scrollTo(0, 0); pedirWakeLock();
+  if (session.trainer) trainerSpeak(trainerSessionMessage());
 }
 function sessionView() {
   if (!session) return '<h1>Sin sesión en curso</h1><button class="btn btn-primary" data-go="plan" type="button">Ir al plan</button>';
-  let h = '<h1>' + esc(session.title) + '</h1><p class="muted">Marca cada serie al terminarla: empezará el descanso solo.</p>'
-    + '<div id="timerSlot"></div>';
+  let h = '<h1>' + esc(session.title) + '</h1><p class="muted">Marca cada serie al terminarla: empezará el descanso solo.</p>';
+  if (session.trainer) {
+    h += '<div class="card accent trainer-banner"><strong>🧠 ' + TRAINER_SIGN + ' · sesión ' + esc(session.trainer.intensity) + '</strong>'
+      + '<p>' + esc(trainerSessionMessage()) + '</p>'
+      + '<div class="checkrow"><input type="checkbox" id="trainerVoice" ' + (S.trainer.voice ? 'checked' : '') + '>'
+      + '<label for="trainerVoice">Voz del entrenador</label></div></div>';
+  }
+  h += '<div id="timerSlot"></div>';
   session.items.forEach((item, i) => {
     const e = findExercise(item.exId);
     h += '<div class="card"><div class="exercise" data-ex="' + e.id + '">' + mannequin(e)
@@ -993,6 +1181,7 @@ function sessionView() {
   return h;
 }
 function bindSession() {
+  bindTrainerCard();
   bindExerciseRows();
   $$('[data-go]').forEach((b) => b.onclick = () => { view = b.dataset.go; render(); });
   $$('[data-kg]').forEach((inp) => inp.onchange = () => {
@@ -1009,7 +1198,7 @@ function bindSession() {
     set.done = !set.done;
     const e = findExercise(session.items[i].exId);
     render();
-    if (set.done) startRest(e.rest);
+    if (set.done) { startRest(e.rest); if (session.trainer) trainerSpeak(trainerSessionMessage()); }
   });
   $$('[data-swap]').forEach((b) => b.onclick = () => swapExercise(parseInt(b.dataset.swap, 10)));
   const fin = $('#finishSession'); if (fin) fin.onclick = finishSession;
@@ -1053,9 +1242,25 @@ function finishSession() {
     }
   });
   if (!doneSets.length && !confirm('No has marcado ninguna serie. ¿Salir sin guardar?')) return;
+  const totalSets = session.items.reduce((a, it) => a + it.sets.length, 0);
+  const conEntrenador = !!(session.trainer && doneSets.length);
   if (doneSets.length) S.sessions.push({ date: todayISO(), title: session.title, sets: doneSets });
+  const resumen = conEntrenador ? trainerSummary(doneSets.length, totalSets) : null;
+  if (conEntrenador) {
+    S.trainer.history.push({ date: todayISO(), title: session.title, intensity: session.trainer.intensity,
+      setsDone: doneSets.length, setsTotal: totalSets, nextAdjust: resumen.nextAdjust });
+    S.trainer.nextAdjust = resumen.nextAdjust;
+  }
   save(); stopRest(); soltarWakeLock(); session = null; view = 'progreso'; render();
-  toast(doneSets.length ? '💪 Sesión guardada. ¡Buen trabajo!' : 'Sesión cerrada');
+  if (conEntrenador) {
+    openModal('<h2>🧠 Resumen de tu entrenador</h2><p>' + esc(resumen.texto) + '</p><p>' + esc(resumen.manana) + '</p>'
+      + '<p class="muted small">' + TRAINER_SIGN + '. Si algo te dolió de verdad, díselo a un profesional, no solo a la app.</p>'
+      + '<button class="btn btn-primary btn-block btn-big" id="trainerSummaryOk" type="button">Ver mi progreso</button>');
+    $('#trainerSummaryOk').onclick = closeModal;
+    trainerSpeak('Sesión terminada. ' + resumen.texto + ' ' + resumen.manana);
+  } else {
+    toast(doneSets.length ? '💪 Sesión guardada. ¡Buen trabajo!' : 'Sesión cerrada');
+  }
 }
 /* El descanso se calcula con la hora de fin, no restando segundos:
    si el móvil se bloquea y el intervalo se frena, al volver el tiempo
@@ -1119,6 +1324,7 @@ function restDone() {
     });
   } catch (e) {}
   toast('Descanso terminado');
+  if (session && session.trainer) trainerSpeak('Descanso terminado. A por la siguiente serie.');
 }
 
 /* ---------------- Dieta práctica ---------------- */
@@ -1582,16 +1788,17 @@ function openHelp() {
     + sec('2. Pantalla Hoy', 'Ves tus 3 prioridades: pasos, peso y proteína. Con los botones grandes apuntas <strong>+ Pasos</strong>, <strong>+ Peso</strong> o empiezas a <strong>Entrenar</strong>. Ahí también marcas tu medicación del día.')
     + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado a pantalla completa, con tres ángulos (de frente, de lado y de arriba), pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo.')
     + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
-    + sec('5. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
-    + sec('6. Progreso', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana.')
-    + sec('7. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
-    + sec('8. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
-    + sec('9. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
-    + sec('10. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web/PWA aún no lee Health Connect ni se conecta por Bluetooth: apunta los datos a mano. La lectura automática llegará con la versión Android.')
-    + sec('11. Cómo sincronizar tu Galaxy Watch', '<strong>Compatible:</strong> Galaxy Watch4, 4 Classic, 5, 5 Pro, 6, 6 Classic, FE, 7, Ultra, 8, 8 Classic, 9 y Ultra2, siempre que Samsung Health comparta con Health Connect en tu móvil.<br><br><strong>Paso 1. En Samsung Health:</strong> abre Samsung Health → Ajustes → Health Connect. Activa la sincronización y comparte <strong>pasos, frecuencia cardiaca, sueño y ejercicio</strong>.<br><strong>Paso 2. En la app Android de ELDOMTECS Salud:</strong> entra en Salud → Dispositivos → Galaxy Watch → Conectar con Health Connect y permite la lectura de esos datos. En esta versión web/PWA ese botón aún no lee datos: la lectura automática es de la versión Android.<br><strong>Paso 3. Comprobar que sincroniza:</strong> mira los pasos de hoy en Samsung Health y compáralos con los de la app. Si no coinciden, abre Samsung Health para forzar la sincronización, espera unos minutos y vuelve a abrir la app. Revisa también en Ajustes de Android → Health Connect → Permisos que Samsung Health puede escribir y ELDOMTECS Salud puede leer.<br><br><strong>Qué datos llegan:</strong> pasos, sueño, frecuencia cardiaca y entrenamientos, con la distancia y las calorías de cada ejercicio.<br><strong>Qué no llega por esta vía:</strong> la frecuencia cardiaca en reposo y la distancia diaria fuera de ejercicio no pasan por Health Connect desde Samsung Health; si la app estima algo parecido de noche, irá etiquetado como estimación, nunca como dato del reloj. ECG, tensión arterial y composición corporal propietarios de Samsung tampoco pasan de forma fiable, así que no se prometen en la app. Apunta a mano lo que falte; la edición manual siempre seguirá disponible.')
-    + sec('12. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
-    + sec('13. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
-    + sec('14. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
+    + sec('5. Entrenador personal gobernado por Muse', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan</strong> con el interruptor «Modo entrenador personal». Cada día de entreno, al empezar la sesión guiada, te hará un mini chequeo con botones grandes: cómo dormiste, tu energía y si tienes agujetas o dolor. Con eso ajusta la sesión: <strong>suave</strong> (una serie menos y pesos más ligeros), <strong>normal</strong> o <strong>fuerte</strong> (pesos un 5 % más altos, sin pasar de tu rango prudente). Si marcas <strong>dolor agudo o articular</strong>, te recomendará descanso o movilidad suave: hazle caso y, si el dolor sigue, consulta a un profesional sanitario. Durante la sesión verás sus mensajes en pantalla (ánimo, técnica y siguiente ejercicio) y al terminar te dejará un resumen con consejo para mañana. La <strong>voz</strong> es opcional: actívala con su interruptor y te hablará en español si tu navegador lo soporta; si no, los mensajes seguirán en pantalla. Es lógica diseñada por Muse dentro de la app: no es Muse en directo ni supervisión médica, y no sustituye a un entrenador ni a tu médico.')
+    + sec('6. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
+    + sec('7. Progreso', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana.')
+    + sec('8. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
+    + sec('9. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
+    + sec('10. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
+    + sec('11. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web/PWA aún no lee Health Connect ni se conecta por Bluetooth: apunta los datos a mano. La lectura automática llegará con la versión Android.')
+    + sec('12. Cómo sincronizar tu Galaxy Watch', '<strong>Compatible:</strong> Galaxy Watch4, 4 Classic, 5, 5 Pro, 6, 6 Classic, FE, 7, Ultra, 8, 8 Classic, 9 y Ultra2, siempre que Samsung Health comparta con Health Connect en tu móvil.<br><br><strong>Paso 1. En Samsung Health:</strong> abre Samsung Health → Ajustes → Health Connect. Activa la sincronización y comparte <strong>pasos, frecuencia cardiaca, sueño y ejercicio</strong>.<br><strong>Paso 2. En la app Android de ELDOMTECS Salud:</strong> entra en Salud → Dispositivos → Galaxy Watch → Conectar con Health Connect y permite la lectura de esos datos. En esta versión web/PWA ese botón aún no lee datos: la lectura automática es de la versión Android.<br><strong>Paso 3. Comprobar que sincroniza:</strong> mira los pasos de hoy en Samsung Health y compáralos con los de la app. Si no coinciden, abre Samsung Health para forzar la sincronización, espera unos minutos y vuelve a abrir la app. Revisa también en Ajustes de Android → Health Connect → Permisos que Samsung Health puede escribir y ELDOMTECS Salud puede leer.<br><br><strong>Qué datos llegan:</strong> pasos, sueño, frecuencia cardiaca y entrenamientos, con la distancia y las calorías de cada ejercicio.<br><strong>Qué no llega por esta vía:</strong> la frecuencia cardiaca en reposo y la distancia diaria fuera de ejercicio no pasan por Health Connect desde Samsung Health; si la app estima algo parecido de noche, irá etiquetado como estimación, nunca como dato del reloj. ECG, tensión arterial y composición corporal propietarios de Samsung tampoco pasan de forma fiable, así que no se prometen en la app. Apunta a mano lo que falte; la edición manual siempre seguirá disponible.')
+    + sec('13. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
+    + sec('14. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
+    + sec('15. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
     + '<p class="muted small">Esta app orienta sobre hábitos saludables; no diagnostica ni sustituye a tu médico.</p>'
     + '<p class="muted small"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
     + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong> · ' + APP_VERSION + '</p>'
@@ -1669,6 +1876,7 @@ function render() {
     $$('[data-plantab]').forEach((b) => b.onclick = () => { planTab = b.dataset.plantab; render(); });
     if (planTab === 'dieta') bindDiet();
     else {
+      bindTrainerCard();
       bindExerciseRows();
       $$('[data-session]').forEach((b) => b.onclick = () => startSession(planDays()[+b.dataset.session]));
     }

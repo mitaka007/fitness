@@ -345,3 +345,9 @@ body.female .safety-note{background:#fdeef4;border-color:#e5a9c4;color:#6d1030}
 .mannequin.mq-angle-frente .mq-shorts-fill.mq-far2,.mannequin.mq-angle-arriba .mq-shorts-fill.mq-far2{fill:#26262b}
 .mannequin.mq-angle-frente .mq-shoe-fill.mq-far2,.mannequin.mq-angle-arriba .mq-shoe-fill.mq-far2{fill:#17171a}
 .mannequin.mq-angle-frente .mq-hand-fill.mq-far2,.mannequin.mq-angle-arriba .mq-hand-fill.mq-far2{fill:#d8d5d0;stroke:#2b2b30}
+
+/* Entrenador personal gobernado por Muse */
+.trainer-card h2{margin-bottom:.3em}
+.trainer-banner p{font-size:1.05rem}
+.checkin-row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px}
+.checkin-btn{flex:1 1 30%;min-height:56px;padding:12px 6px;font-size:1rem}
