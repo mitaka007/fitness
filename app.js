@@ -416,7 +416,85 @@ function trainerSummary(doneSets, totalSets) {
     texto: 'Hiciste ' + doneSets + ' de ' + totalSets + ' series (' + Math.round(ratio * 100) + ' %). '
       + 'Esta semana llevas ' + semana + ' sesión(es) guardada(s). ' + consejo,
     manana: 'Para mañana: camina tus pasos, apunta a ' + (cp ? cp.protein + ' g de proteína' : 'tu proteína objetivo')
-      + ' y duerme bien: el músculo se construye descansando.' };
+      + ' y duerme bien: el músculo se construye descansando. Báscula: ' + scaleComment() + ' Reloj: ' + watchComment() };
+}
+
+
+/* ---------------- Comentarios de Muse: báscula y reloj ----------------
+   Interpretación orientativa con tono de entrenador: tendencias y consejos
+   prácticos, sin diagnosticar. Hoy los datos se apuntan a mano; en la app
+   Android llegarán de la báscula y de Health Connect. */
+function weightNear(daysAgo) {
+  if (!S.weights.length) return null;
+  const target = addDays(todayISO(), -daysAgo);
+  let best = null;
+  S.weights.forEach((w) => { if (w.date <= target && (!best || w.date > best.date)) best = w; });
+  return best || (S.weights[0].date < todayISO() ? S.weights[0] : null);
+}
+const fmtMiles = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+function fmtDelta(d, unit) { return (d > 0 ? '+' : '') + String(round1(d)).replace('.', ',') + ' ' + unit; }
+function scaleComment() {
+  const lw = latestWeight();
+  if (!lw) return 'Aún no tengo pesajes tuyos. Pésate por la mañana, descalzo y en el mismo sitio, apúntalo aquí y empezaré a comentarte la tendencia.';
+  const goal = S.profile ? S.profile.goal : 'grasa-musculo';
+  const parts = ['Último pesaje: ' + String(lw.kg).replace('.', ',') + ' kg (' + fmtDate(lw.date) + ').'];
+  [[7, '7 días'], [30, '30 días']].forEach(([d, label]) => {
+    const ref = weightNear(d);
+    if (ref && ref.date !== lw.date) parts.push('En ' + label + ': ' + fmtDelta(lw.kg - ref.kg, 'kg') + '.');
+  });
+  const ref30 = weightNear(30);
+  if (ref30 && ref30.date !== lw.date) {
+    if (lw.fatPct != null && ref30.fatPct != null && Math.abs(lw.fatPct - ref30.fatPct) >= 0.3)
+      parts.push('Grasa ' + fmtDelta(lw.fatPct - ref30.fatPct, 'puntos') + ' en el mes (orientativo, la báscula doméstica estima).');
+    if (lw.muscleKg != null && ref30.muscleKg != null && Math.abs(lw.muscleKg - ref30.muscleKg) >= 0.3)
+      parts.push('Músculo ' + fmtDelta(lw.muscleKg - ref30.muscleKg, 'kg') + ' en el mes.');
+  }
+  const ref7 = weightNear(7);
+  const d7 = ref7 && ref7.date !== lw.date ? lw.kg - ref7.kg : null;
+  let consejo;
+  if (d7 == null) consejo = 'Con dos o tres pesajes por semana podré decirte si la tendencia va donde quieres; un día suelto no significa nada, el agua manda.';
+  else if (Math.abs(d7) < 0.3) consejo = goal === 'musculo'
+    ? 'Peso estable esta semana: si buscas músculo, come un poco más y progresa en cargas.'
+    : 'Peso estable esta semana: si buscas perder grasa, revisa proteína, pasos y sueño antes de recortar más comida.';
+  else if (d7 < 0) consejo = d7 < -1
+    ? 'Bajas rápido: ojo con perder músculo. Mantén proteína alta y fuerza; si el bajón no era buscado, coméntalo con tu médico.'
+    : 'Bajando a buen ritmo. Mantén proteína y entrenamiento de fuerza para que lo que se vaya sea grasa.';
+  else consejo = goal === 'musculo'
+    ? 'Subiendo: si la fuerza también sube, vas bien; vigila que la cintura no se dispare.'
+    : 'Subiendo esta semana: puede ser agua o comida de ayer. Mira la tendencia de 30 días y suma pasos antes de preocuparte.';
+  return parts.join(' ') + ' ' + consejo;
+}
+function watchComment() {
+  const act = todayActivity();
+  const objetivo = 8000;
+  const parts = [];
+  if (act.steps) {
+    const pct = Math.round(act.steps / objetivo * 100);
+    parts.push('Hoy llevas ' + fmtMiles(act.steps) + ' pasos (' + pct + ' % de tu objetivo de ' + fmtMiles(objetivo) + ')'
+      + (act.steps >= objetivo ? ': objetivo cumplido, así se hace.' : ': te faltan ' + fmtMiles(objetivo - act.steps) + ', un paseo después de comer lo arregla.'));
+  } else parts.push('Aún no has apuntado los pasos de hoy: míralos en tu Galaxy Watch y apúntalos con + Pasos.');
+  const fechas = Object.keys(S.activity).sort().slice(-7);
+  if (fechas.length >= 3) {
+    const media = Math.round(fechas.reduce((a, d) => a + (S.activity[d].steps || 0), 0) / fechas.length);
+    parts.push('Tu media de los últimos ' + fechas.length + ' días apuntados: ' + fmtMiles(media) + ' pasos.');
+  }
+  const hoy = trainerToday();
+  if (hoy) parts.push(hoy.sleep === 'mal' ? 'Dormiste mal anoche: hoy sesión suave y a la cama antes, el músculo se hace durmiendo.'
+    : hoy.sleep === 'bien' ? 'Dormiste bien: eso se nota en la fuerza de hoy.'
+    : 'Sueño regular anoche: cumple sin castigarte.');
+  const bp = S.bp[S.bp.length - 1];
+  if (bp && bp.pulse) parts.push('Último pulso apuntado: ' + bp.pulse + ' ppm (' + fmtDate(bp.date) + '), orientativo; la FC del reloj llegará con la app Android.');
+  const hace7 = addDays(todayISO(), -6);
+  const semana = S.sessions.filter((x) => x.date >= hace7).length;
+  parts.push(semana ? 'Entrenamientos esta semana: ' + semana + '. Constancia, eso es lo que funciona.'
+    : 'Sin entrenamientos guardados esta semana: hoy es buen día para el primero.');
+  return parts.join(' ');
+}
+function museCommentsCard() {
+  return '<div class="card accent"><h2>💬 Comentarios de Muse</h2>'
+    + '<p><strong>⚖️ Báscula:</strong> ' + esc(scaleComment()) + '</p>'
+    + '<p><strong>⌚ Reloj y actividad:</strong> ' + esc(watchComment()) + '</p>'
+    + '<p class="muted small">Comentarios orientativos de tu entrenador Muse, sin diagnosticar. Hoy los datos se apuntan a mano; en la app Android llegarán solos de la báscula y del reloj vía Health Connect.</p></div>';
 }
 
 /* ---------------- Maniquí animado anatómico (SVG + SMIL) ----------------
@@ -1043,6 +1121,7 @@ function hoyView() {
   if (lowStock.length) h += '<div class="card amber"><strong>⚠ Pocas pastillas:</strong> '
     + lowStock.map((m) => esc(m.name) + ' (' + m.stock + ')').join(', ') + '. Pide reposición con tiempo.</div>';
   h += trainerCard();
+  h += museCommentsCard();
   h += '<div class="card"><h2>' + (trainToday ? 'Entrenamiento de hoy' : 'Hoy toca descanso') + '</h2>';
   if (trainToday) {
     h += '<p><strong>' + esc(trainToday.title) + '</strong></p>'
@@ -1095,7 +1174,10 @@ function quickSteps() {
   $('#qSave').onclick = () => {
     const steps = num($('#qSteps').value); if (steps == null) return toast('Escribe los pasos');
     let km = num($('#qKm').value); if (km == null) km = round1(steps * 0.00075);
-    S.activity[todayISO()] = { steps: Math.round(steps), km }; save(); closeModal(); render(); toast('Pasos guardados');
+    S.activity[todayISO()] = { steps: Math.round(steps), km }; save(); render();
+    openModal('<h2>💬 Muse comenta tu reloj</h2><p>' + esc(watchComment()) + '</p>'
+      + '<button class="btn btn-primary btn-block btn-big" id="commentOk" type="button">Entendido</button>');
+    $('#commentOk').onclick = closeModal;
   };
 }
 function quickWeight() {
@@ -1114,7 +1196,10 @@ function quickWeight() {
     S.weights = S.weights.filter((w) => w.date !== entry.date); S.weights.push(entry);
     S.weights.sort((a, b) => a.date.localeCompare(b.date));
     if (S.profile) S.profile.weightKg = kg;
-    save(); closeModal(); render(); toast('Peso guardado');
+    save(); render();
+    openModal('<h2>💬 Muse comenta tu báscula</h2><p>' + esc(scaleComment()) + '</p>'
+      + '<button class="btn btn-primary btn-block btn-big" id="commentOk" type="button">Entendido</button>');
+    $('#commentOk').onclick = closeModal;
   };
 }
 
@@ -1542,7 +1627,7 @@ function progresoView() {
   const actDates = Object.keys(S.activity).sort().slice(-14);
   const sPts = actDates.map((d) => ({ v: S.activity[d].steps || 0, label: fmtDate(d) }));
   const lw = latestWeight(); const first = S.weights[0];
-  let h = '<h1>Tu progreso</h1>';
+  let h = '<h1>Tu progreso</h1>' + museCommentsCard();
   h += '<div class="card"><h2>Peso</h2>'
     + (lw ? '<p style="font-size:1.3rem"><strong>' + lw.kg + ' kg</strong> <span class="muted small">' + fmtDate(lw.date) + '</span></p>'
       + (first && first !== lw ? '<p class="muted">Desde el inicio (' + first.kg + ' kg): <strong>' + (lw.kg - first.kg > 0 ? '+' : '') + round1(lw.kg - first.kg) + ' kg</strong></p>' : '')
@@ -1701,7 +1786,9 @@ function devicesCard() {
     + dev('🩺', 'Beurer BM 28 (el tuyo)', 'Sin Bluetooth: foto de la pantalla + confirmar cifras', 'tensión y pulso', 'Manual')
     + dev('⚖️', 'Medisana BS 444 Connect (recomendada)', 'Bluetooth directo; hoy se apunta a mano (tutorial en Ayuda → 13)', 'peso, grasa, músculo y agua (orientativos)', 'Manual')
     + dev('⚖️', 'Alternativas: Xiaomi Mi Body Composition Scale 2 · Beurer BF 700', 'Bluetooth directo', 'peso y composición corporal', 'Pendiente')
-    + '<p class="muted small">⚠ La Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.</p></div>';
+    + '<p class="muted small">⚠ La Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.</p>'
+    + '<p><strong>💬 Muse comenta tu báscula:</strong> ' + esc(scaleComment()) + '</p>'
+    + '<p><strong>💬 Muse comenta tu reloj:</strong> ' + esc(watchComment()) + '</p></div>';
 }
 function medAdherence(m) {
   const from = addDays(todayISO(), -29);
@@ -1902,7 +1989,7 @@ function openHelp() {
     + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
     + sec('5. Entrenador personal gobernado por Muse', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan</strong> con el interruptor «Modo entrenador personal». Cada día de entreno, al empezar la sesión guiada, te hará un mini chequeo con botones grandes: cómo dormiste, tu energía y si tienes agujetas o dolor. Con eso ajusta la sesión: <strong>suave</strong> (una serie menos y pesos más ligeros), <strong>normal</strong> o <strong>fuerte</strong> (pesos un 5 % más altos, sin pasar de tu rango prudente). Si marcas <strong>dolor agudo o articular</strong>, te recomendará descanso o movilidad suave: hazle caso y, si el dolor sigue, consulta a un profesional sanitario. Durante la sesión verás sus mensajes en pantalla (ánimo, técnica y siguiente ejercicio) y al terminar te dejará un resumen con consejo para mañana. La <strong>voz</strong> es opcional: actívala con su interruptor y te hablará en español si tu navegador lo soporta; si no, los mensajes seguirán en pantalla. Con la voz activada, Muse <strong>narra cada ejercicio</strong> (nombre, series, peso y clave técnica) y con el botón <strong>🔢 Contar serie con Muse</strong> te <strong>cuenta las repeticiones en voz alta</strong> al ritmo que elijas (lento, normal o rápido); puedes parar la cuenta cuando quieras y marcar la serie como hecha. Es la voz de tu móvil con textos de Muse, no un vídeo real. Es lógica diseñada por Muse dentro de la app: no es Muse en directo ni supervisión médica, y no sustituye a un entrenador ni a tu médico.')
     + sec('6. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
-    + sec('7. Progreso', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana.')
+    + sec('7. Progreso y comentarios de Muse', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana. En <strong>Hoy</strong>, <strong>Progreso</strong> y <strong>Salud → Dispositivos</strong> verás los <strong>💬 Comentarios de Muse</strong>: tu entrenador comenta la tendencia de la báscula a 7 y 30 días, grasa y músculo si los apuntas, y tu reloj (pasos frente a objetivo, sueño y actividad). Son orientativos, sin diagnosticar; hoy con datos apuntados a mano y en la app Android con los datos automáticos de báscula y reloj.')
     + sec('8. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
     + sec('9. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
     + sec('10. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
