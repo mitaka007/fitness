@@ -368,3 +368,5 @@ body.female .safety-note{background:#fdeef4;border-color:#e5a9c4;color:#6d1030}
 .cmp-top{position:absolute;top:0;left:0;bottom:0;overflow:hidden;border-right:3px solid #fff}
 .cmp-top img{height:100%;object-fit:cover;display:block;max-width:none}
 #cmpRange{width:100%}
+.protein-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.protein-grid .btn{min-height:56px}

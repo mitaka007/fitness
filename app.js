@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 21.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 22.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 21';
+const APP_VERSION = 'Versión 22';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1310,6 +1310,7 @@ function hoyView() {
     + lowStock.map((m) => esc(m.name) + ' (' + m.stock + ')').join(', ') + '. Pide reposición con tiempo.</div>';
   h += trainerCard();
   h += strictCard();
+  h += nutritionCard();
   if (photoDue().due) h += '<div class="card amber"><strong>' + esc(photoDue().label) + '</strong>'
     + '<button class="btn btn-block" data-go="progreso" type="button" style="margin-top:8px">Ir a fotos de progreso</button></div>';
   h += museCommentsCard();
@@ -1355,6 +1356,7 @@ function bindHoy() {
   $$('[data-med]').forEach((c) => c.onchange = () => toggleMed(c.dataset.med, c.dataset.time, c.checked));
   bindTrainerCard();
   bindStrictCard();
+  bindNutritionCard();
   bindExerciseRows();
 }
 function quickSteps() {
@@ -1734,7 +1736,7 @@ function allergyHit(text) {
 function dietView() {
   const cp = caloriesProtein();
   const nut = S.nutrition[todayISO()] || { protein: 0, water: 0 };
-  let h = strictCard() + '<div class="card"><h2>Hoy: proteína y agua</h2>'
+  let h = nutritionCard() + strictCard() + '<div class="card"><h2>Hoy: proteína y agua (resumen)</h2>'
     + '<p>Proteína: <strong>' + nut.protein + ' / ' + (cp ? cp.protein : '—') + ' g</strong></p>'
     + '<div class="progressbar"><i style="width:' + (cp ? Math.min(100, nut.protein / cp.protein * 100) : 0) + '%"></i></div>'
     + '<div class="row" style="margin-top:10px"><button class="btn" data-protein="10" type="button">+10 g</button>'
@@ -1770,6 +1772,7 @@ function dietView() {
   return h;
 }
 function bindDiet() {
+  bindNutritionCard();
   bindStrictCard();
   $$('[data-protein]').forEach((b) => b.onclick = () => {
     const t = todayISO(); const n = S.nutrition[t] || { protein: 0, water: 0 };
@@ -1798,6 +1801,100 @@ function bindDiet() {
   const sr = $('#shopReset'); if (sr) sr.onclick = () => { S.shopping = {}; save(); render(); };
 }
 
+
+
+/* ---------------- Agua y proteína con un toque ----------------
+   Persistencia diaria en S.nutrition[fecha] = {protein, water(vasos), log[]}.
+   Copias viejas sin log se completan al acceder. Deshacer = quitar el
+   último toque registrado. */
+const PROTEIN_QUICK = [
+  ['🥚 Huevo', 6], ['🥛 Yogur natural', 10], ['🧀 Queso fresco', 12],
+  ['🍗 Pollo 150 g', 35], ['🐟 Pescado 150 g', 30], ['🥤 Batido proteína', 25],
+  ['🫘 Legumbres 200 g', 15], ['🥩 Carne 150 g', 32]
+];
+function nutritionToday() {
+  const t = todayISO();
+  const n = S.nutrition[t] || { protein: 0, water: 0, log: [] };
+  if (typeof n.protein !== 'number') n.protein = 0;
+  if (typeof n.water !== 'number') n.water = 0;
+  if (!Array.isArray(n.log)) n.log = [];
+  S.nutrition[t] = n;
+  return n;
+}
+function waterGoalMl() {
+  const w = (latestWeight() || {}).kg || (S.profile && S.profile.weightKg) || 70;
+  return Math.max(1500, Math.min(3500, Math.round(w * 30 / 250) * 250));
+}
+function nutritionComment(now) {
+  const n = nutritionToday(); const cp = caloriesProtein();
+  const pGoal = cp ? cp.protein : 120;
+  const wGoal = waterGoalMl(); const wMl = n.water * 250;
+  const hora = (now || new Date()).getHours();
+  const parts = [];
+  if (n.protein >= pGoal) parts.push('Proteína cumplida: ' + n.protein + '/' + pGoal + ' g. Así se protege el músculo mientras bajas grasa.');
+  else if (hora >= 18 && n.protein < pGoal * 0.6) parts.push('Vas corto de proteína: ' + n.protein + '/' + pGoal + ' g y ya es tarde. Cena con pollo, pescado o huevos y lo arreglas hoy, no mañana.');
+  else if (hora >= 13 && n.protein < pGoal * 0.35) parts.push('Proteína baja para esta hora: ' + n.protein + '/' + pGoal + ' g. Mete yogur, huevos o un batido ahora.');
+  else parts.push('Proteína: ' + n.protein + '/' + pGoal + ' g. Sigue sumando en cada comida.');
+  if (wMl >= wGoal) parts.push('Agua cumplida: ' + (wMl / 1000).toFixed(2).replace('.', ',') + ' L. Bien.');
+  else if (hora >= 18 && wMl < wGoal * 0.5) parts.push('Agua muy corta: ' + n.water + ' vasos de ' + (wGoal / 250) + '. Bebe un vaso ahora y otro con la cena; la sed a veces se disfraza de hambre.');
+  else parts.push('Agua: ' + n.water + '/' + (wGoal / 250) + ' vasos (' + wMl + '/' + wGoal + ' ml). Un vaso antes de cada comida y lo cumples sin pensar.');
+  return parts.join(' ');
+}
+function nutritionCard() {
+  const n = nutritionToday(); const cp = caloriesProtein();
+  const pGoal = cp ? cp.protein : 120;
+  const wGoal = waterGoalMl(); const wGlasses = wGoal / 250;
+  const bar = (v, g) => '<div class="progressbar"><i style="width:' + Math.min(100, g ? v / g * 100 : 0) + '%"></i></div>';
+  const fechas = Object.keys(S.nutrition).sort().slice(-7).reverse();
+  let h = '<div class="card accent"><h2>💧🥩 Agua y proteína de hoy</h2>'
+    + '<p>Agua: <strong>' + n.water + ' / ' + wGlasses + ' vasos</strong> (' + (n.water * 250) + ' / ' + wGoal + ' ml)</p>' + bar(n.water, wGlasses)
+    + '<div class="row" style="margin:10px 0"><button class="btn btn-primary btn-big" id="waterAdd" type="button">💧 +1 vaso (250 ml)</button>'
+    + '<button class="btn btn-big" id="waterSub" type="button">−1 vaso</button></div>'
+    + '<p>Proteína: <strong>' + n.protein + ' / ' + pGoal + ' g</strong></p>' + bar(n.protein, pGoal)
+    + '<div class="protein-grid">'
+    + PROTEIN_QUICK.map(([label, g]) => '<button class="btn" data-pquick="' + g + '" data-plabel="' + esc(label) + '" type="button">' + esc(label) + '<br><strong>+' + g + ' g</strong></button>').join('')
+    + '</div>'
+    + '<div class="row" style="margin-top:10px"><div><label for="proteinManual">Ajuste manual (g)</label>'
+    + '<input id="proteinManual" type="number" min="1" max="200" inputmode="numeric" placeholder="Ej.: 18"></div>'
+    + '<button class="btn btn-primary" id="proteinManualAdd" type="button" style="align-self:end">Añadir</button></div>'
+    + '<p><strong>💬 Muse:</strong> ' + esc(nutritionComment()) + '</p>'
+    + (n.log.length ? '<button class="btn btn-block" id="nutritionUndo" type="button">↩️ Deshacer último toque (' + esc(n.log[n.log.length - 1].label) + ')</button>' : '')
+    + '<details style="margin-top:10px"><summary>Historial últimos días</summary>'
+    + (fechas.length ? '<table><tr><th>Día</th><th>Proteína</th><th>Agua</th></tr>'
+        + fechas.map((d) => { const x = S.nutrition[d] || {}; return '<tr><td>' + fmtDate(d) + '</td><td>' + (x.protein || 0) + ' g</td><td>' + (x.water || 0) + ' vasos</td></tr>'; }).join('') + '</table>'
+        : '<p class="muted">Sin historial todavía.</p>')
+    + '</details>'
+    + '<p class="muted small">Gramos aproximados según ración habitual; el objetivo de agua es orientativo (30 ml/kg, entre 1,5 y 3,5 L). Si tu médico te ha limitado líquidos o proteína, manda él.</p></div>';
+  return h;
+}
+function addNutrition(kind, amount, label) {
+  const n = nutritionToday();
+  if (kind === 'water') n.water = Math.max(0, n.water + amount);
+  else n.protein = Math.max(0, n.protein + amount);
+  n.log.push({ kind, amount, label });
+  save(); render();
+}
+function bindNutritionCard() {
+  const wa = $('#waterAdd'); if (wa) wa.onclick = () => addNutrition('water', 1, '💧 +1 vaso');
+  const ws = $('#waterSub'); if (ws) ws.onclick = () => addNutrition('water', -1, '−1 vaso');
+  $$('[data-pquick]').forEach((b) => b.onclick = () =>
+    addNutrition('protein', +b.dataset.pquick, b.dataset.plabel + ' +' + b.dataset.pquick + ' g'));
+  const pm = $('#proteinManualAdd');
+  if (pm) pm.onclick = () => {
+    const g = num($('#proteinManual').value);
+    if (!g || g <= 0 || g > 200) return toast('Pon gramos entre 1 y 200');
+    addNutrition('protein', Math.round(g), 'Proteína manual +' + Math.round(g) + ' g');
+  };
+  const un = $('#nutritionUndo');
+  if (un) un.onclick = () => {
+    const n = nutritionToday();
+    const last = n.log.pop();
+    if (!last) return;
+    if (last.kind === 'water') n.water = Math.max(0, n.water - last.amount);
+    else n.protein = Math.max(0, n.protein - last.amount);
+    save(); render(); toast('Deshecho: ' + last.label);
+  };
+}
 
 /* ---------------- Fotos de progreso ----------------
    Imágenes SOLO en este móvil (IndexedDB), nunca salen a ningún servidor.
@@ -2361,7 +2458,7 @@ function openHelp() {
     + sec('3. Entrenamiento y maniquí', 'En <strong>Plan</strong> tienes tus días según tu material. Toca un ejercicio y verás el maniquí animado a pantalla completa, con tres ángulos (de frente, de lado y de arriba), pausa, series × repeticiones, descanso y el <strong>peso para empezar en kg</strong> (en total o por mancuerna). No es tu máximo: empieza por el extremo bajo. Con el botón <strong>🎙 Escuchar narración de Muse</strong> tu móvil te lee el ejercicio y sus claves de técnica: es la voz del móvil con textos de Muse, no un vídeo real ni Muse en directo.')
     + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
     + sec('5. Entrenador personal gobernado por Muse', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan</strong> con el interruptor «Modo entrenador personal». Cada día de entreno, al empezar la sesión guiada, te hará un mini chequeo con botones grandes: cómo dormiste, tu energía y si tienes agujetas o dolor. Con eso ajusta la sesión: <strong>suave</strong> (una serie menos y pesos más ligeros), <strong>normal</strong> o <strong>fuerte</strong> (pesos un 5 % más altos, sin pasar de tu rango prudente). Si marcas <strong>dolor agudo o articular</strong>, te recomendará descanso o movilidad suave: hazle caso y, si el dolor sigue, consulta a un profesional sanitario. Durante la sesión verás sus mensajes en pantalla (ánimo, técnica y siguiente ejercicio) y al terminar te dejará un resumen con consejo para mañana. La <strong>voz</strong> es opcional: actívala con su interruptor y te hablará en español si tu navegador lo soporta; si no, los mensajes seguirán en pantalla. Con la voz activada, Muse <strong>narra cada ejercicio</strong> (nombre, series, peso y clave técnica) y con el botón <strong>🔢 Contar serie con Muse</strong> te <strong>cuenta las repeticiones en voz alta</strong> al ritmo que elijas (lento, normal o rápido); puedes parar la cuenta cuando quieras y marcar la serie como hecha. Es la voz de tu móvil con textos de Muse, no un vídeo real. Es lógica diseñada por Muse dentro de la app: no es Muse en directo ni supervisión médica, y no sustituye a un entrenador ni a tu médico.')
-    + sec('6. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
+    + sec('6. Dieta, agua y proteína con un toque', 'En <strong>Hoy</strong> y en Plan → Dieta tienes la tarjeta 💧🥩: <strong>+1 vaso de agua (250 ml)</strong> con un toque y botones rápidos de proteína (huevo 6 g, yogur 10 g, pollo 150 g 35 g, batido 25 g…) con ajuste manual si tu ración es otra. Objetivos según tu perfil, barras de progreso, <strong>deshacer último toque</strong> e historial de los últimos días. Si vas corto, Muse te lo dirá claro. En Plan → Dieta además:  escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
     + sec('7. Modo estricto: qué no comer y cuándo no comer', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan → Dieta</strong> con el interruptor «Modo estricto activado» de la tarjeta 🚫 (activa también el entrenador). Tu entrenador Muse te dirá claro: <strong>qué no comes</strong> (bebidas azucaradas, alcohol, bollería, fritos, embutidos grasos, snacks, azúcar añadido, pan blanco en exceso, quesos grasos a diario y comida rápida), cada uno con su sustituto permitido, y <strong>cuándo no comes</strong>: ventana de comidas por defecto <strong>07:00–21:00</strong>, cocina cerrada fuera de ahí y última comida 2-3 h antes de dormir. En <strong>Hoy</strong> verás el estado según la hora («puedes comer» o «cocina cerrada hasta las…») con cuenta atrás. Para <strong>cambiar los horarios</strong>, usa los campos «Cocina abre» y «Cocina cierra» de la tarjeta y pulsa «Guardar horarios». Si caes, pulsa <strong>«😬 He pecado»</strong>: se registra sin culpa y mañana sumas 1.500 pasos y proteína completa, nunca dejando de comer. Seguridad: firme pero sin humillarte; nada de ayunos extremos, purgas ni dietas por debajo de 1.200 kcal. Si tomas medicación o tienes una condición, coméntalo con tu médico; si te mareas, paras y consultas. Los avisos son dentro de la app al abrirla: la versión web no manda notificaciones con la app cerrada. Con el entrenador o el modo estricto activados verás también el <strong>🔥 Ánimo de hoy</strong>: mensajes para bajar kilos, mejorar el físico y la potencia sexual, con honestidad —perder grasa abdominal, dormir bien, entrenar fuerza y caminar suelen mejorar energía, circulación y libido en general, sin prometer resultados médicos ni tratar ninguna disfunción; si hay problemas persistentes, al médico—.')
     + sec('8. Progreso y comentarios de Muse', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana. En <strong>Hoy</strong>, <strong>Progreso</strong> y <strong>Salud → Dispositivos</strong> verás los <strong>💬 Comentarios de Muse</strong>: tu entrenador comenta la tendencia de la báscula a 7 y 30 días, grasa y músculo si los apuntas, y tu reloj (pasos frente a objetivo, sueño y actividad). Son orientativos, sin diagnosticar; hoy con datos apuntados a mano y en la app Android con los datos automáticos de báscula y reloj.')
     + sec('9. Fotos de progreso cada 14 días', 'En <strong>Progreso → 📸 Fotos de progreso</strong>. Por defecto te recordaré cada <strong>14 días</strong> (puedes cambiarlo a 7 o 30 en el selector «Recordarme cada»); el aviso aparece en <strong>Hoy</strong> y en Progreso al abrir la app. Sube foto <strong>frontal</strong> y <strong>lateral</strong> con los botones 📷: se guardan con la fecha y tu peso de ese día. <strong>Cómo hacerlas comparables:</strong> misma luz, misma distancia a la cámara, misma postura relajada, misma ropa (o parecida), misma hora si puedes y el móvil apoyado a la altura del ombligo. <strong>Comparar:</strong> elige «Antes» y «Después» y mueve el deslizador. <strong>Privacidad:</strong> las fotos viven <strong>solo en tu móvil</strong> (IndexedDB), reducidas a 900 px para no llenar espacio; no se suben a ningún servidor y no van en la copia JSON. Puedes <strong>exportar</strong> cada foto como JPG o <strong>borrarla</strong> cuando quieras. Mi comentario será sobre tu constancia, sin diagnosticar ni juzgar tu cuerpo.')
