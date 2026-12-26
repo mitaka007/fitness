@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 18.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 19.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 18';
+const APP_VERSION = 'Versión 19';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -31,7 +31,8 @@ function defaultState() {
     lastWeights: {},             // ejercicio -> {kg, reps, sets}
     reminders: { workout: true, weigh: true, bp: true, meds: true, cycle: true },
     goals: [],
-    trainer: { enabled: false, voice: false, checkins: {}, history: [], nextAdjust: 0, pace: 'normal' }
+    trainer: { enabled: false, voice: false, checkins: {}, history: [], nextAdjust: 0, pace: 'normal',
+      strict: { enabled: false, open: '07:00', close: '21:00', slips: [] } }
   };
 }
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -195,6 +196,7 @@ function progressionAdvice(ex) {
    Seguridad primero: dolor agudo/articular = descanso recomendado. */
 const TRAINER_SIGN = 'Entrenador personal · gobernado por Muse';
 function trainerDecision(checkin, nextAdjust) {
+  const estricto = strictOn() ? ' Y recuerda: modo estricto, cocina y lista de prohibidos sin negociar.' : '';
   const c = checkin || {};
   if (c.pain === 'agudo') {
     return { intensity: 'descanso', setsDelta: 0, weightFactor: 0,
@@ -206,11 +208,11 @@ function trainerDecision(checkin, nextAdjust) {
   if (c.pain === 'agujetas') score -= 1;
   score += Math.max(-1, Math.min(1, nextAdjust || 0));
   if (score <= -2) return { intensity: 'suave', setsDelta: -1, weightFactor: 0.85,
-    message: 'Hoy sesión suave: una serie menos por ejercicio y pesos algo más ligeros. Moverte sí, castigarte no.' };
+    message: 'Hoy sesión suave: una serie menos por ejercicio y pesos algo más ligeros. Moverte sí, castigarte no.' + estricto };
   if (score >= 2) return { intensity: 'fuerte', setsDelta: 0, weightFactor: 1.05,
-    message: 'Vienes bien: hoy apretamos un poco, pesos un 5 % más altos sin pasar de tu rango prudente. Técnica perfecta o no cuenta.' };
+    message: 'Vienes bien: hoy apretamos un poco, pesos un 5 % más altos sin pasar de tu rango prudente. Técnica perfecta o no cuenta.' + estricto };
   return { intensity: 'normal', setsDelta: 0, weightFactor: 1,
-    message: 'Sesión normal, como está en el plan. Calienta 5 minutos y a por ella.' };
+    message: 'Sesión normal, como está en el plan. Calienta 5 minutos y a por ella.' + estricto };
 }
 function trainerToday() {
   const t = S.trainer || {};
@@ -416,7 +418,9 @@ function trainerSummary(doneSets, totalSets) {
     texto: 'Hiciste ' + doneSets + ' de ' + totalSets + ' series (' + Math.round(ratio * 100) + ' %). '
       + 'Esta semana llevas ' + semana + ' sesión(es) guardada(s). ' + consejo,
     manana: 'Para mañana: camina tus pasos, apunta a ' + (cp ? cp.protein + ' g de proteína' : 'tu proteína objetivo')
-      + ' y duerme bien: el músculo se construye descansando. Báscula: ' + scaleComment() + ' Reloj: ' + watchComment() };
+      + ' y duerme bien: el músculo se construye descansando.'
+      + (strictOn() ? ' Modo estricto: ' + kitchenStatus().label + ' Prohibidos sin negociar.' : '')
+      + ' Báscula: ' + scaleComment() + ' Reloj: ' + watchComment() };
 }
 
 
@@ -466,7 +470,7 @@ function scaleComment() {
 }
 function watchComment() {
   const act = todayActivity();
-  const objetivo = 8000;
+  const objetivo = stepsGoalToday();
   const parts = [];
   if (act.steps) {
     const pct = Math.round(act.steps / objetivo * 100);
@@ -494,7 +498,165 @@ function museCommentsCard() {
   return '<div class="card accent"><h2>💬 Comentarios de Muse</h2>'
     + '<p><strong>⚖️ Báscula:</strong> ' + esc(scaleComment()) + '</p>'
     + '<p><strong>⌚ Reloj y actividad:</strong> ' + esc(watchComment()) + '</p>'
+    + (strictOn() ? '<p><strong>🚫 Modo estricto:</strong> ' + esc(kitchenStatus().label) + ' Objetivo de pasos de hoy: ' + fmtMiles(stepsGoalToday()) + '.</p>' : '')
     + '<p class="muted small">Comentarios orientativos de tu entrenador Muse, sin diagnosticar. Hoy los datos se apuntan a mano; en la app Android llegarán solos de la báscula y del reloj vía Health Connect.</p></div>';
+}
+
+
+/* ---------------- Modo estricto del entrenador Muse ----------------
+   Firme pero seguro: qué no comer, cuándo no comer (ventana de comidas
+   editable) y registro de «he pecado» sin culpa ni castigos peligrosos.
+   Nada de ayunos extremos ni dietas por debajo de 1200 kcal. */
+const STRICT_FORBIDDEN = [
+  ['🥤 Bebidas azucaradas y zumos', 'agua, agua con gas y limón, té o café sin azúcar'],
+  ['🍺 Alcohol', 'agua con gas, té frío sin azúcar; si hay brindis, un vaso y se acabó'],
+  ['🥐 Bollería, galletas y dulces', 'fruta entera o yogur natural con canela'],
+  ['🍟 Fritos y rebozados', 'plancha, horno o airfryer con una cucharada de aceite'],
+  ['🥓 Embutidos grasos y carnes procesadas', 'pollo, pavo, pescado, huevos o legumbres'],
+  ['🍿 Snacks: patatas fritas, nachos, frutos secos salados a puñados', 'un puñado pequeño (30 g) de frutos secos sin sal, o fruta'],
+  ['🍬 Azúcar añadido: refrescos, salsas dulces, cereales azucarados', 'edulcorante si lo usas, canela, vainilla; lee la etiqueta'],
+  ['🍞 Pan blanco y pasta en exceso', 'pan integral medido (1-2 rebanadas) y verdura llenando medio plato'],
+  ['🧀 Quesos grasos y mantequilla a diario', 'queso fresco, yogur griego natural, aceite de oliva medido'],
+  ['🍕 Comida rápida y precocinados', 'comida casera del menú semanal de la app']
+];
+function strictCfg() {
+  const t = S.trainer || {};
+  return t.strict || { enabled: false, open: '07:00', close: '21:00', slips: [] };
+}
+function strictOn() { return !!strictCfg().enabled; }
+function parseHM(v, def) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(v || ''));
+  if (!m) return def;
+  const h = Math.min(23, +m[1]), min = Math.min(59, +m[2]);
+  return h * 60 + min;
+}
+function fmtHM(mins) {
+  mins = ((mins % 1440) + 1440) % 1440;
+  return String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+}
+function fmtCountdown(mins) {
+  mins = Math.max(0, Math.round(mins));
+  if (mins < 60) return mins + ' min';
+  return Math.floor(mins / 60) + ' h ' + String(mins % 60).padStart(2, '0') + ' min';
+}
+/* Ventana de comidas: abierta entre open y close (puede cruzar medianoche). */
+function kitchenStatus(now) {
+  const cfg = strictCfg();
+  const open = parseHM(cfg.open, 7 * 60), close = parseHM(cfg.close, 21 * 60);
+  const d = now || new Date();
+  const cur = d.getHours() * 60 + d.getMinutes();
+  let isOpen, minsToChange;
+  if (open === close) { isOpen = true; minsToChange = 1440; }
+  else if (open < close) {
+    isOpen = cur >= open && cur < close;
+    minsToChange = isOpen ? close - cur : (cur < open ? open - cur : 1440 - cur + open);
+  } else {
+    isOpen = cur >= open || cur < close;
+    minsToChange = isOpen ? (cur >= open ? 1440 - cur + close : close - cur) : open - cur;
+  }
+  return { open: isOpen, openAt: fmtHM(open), closeAt: fmtHM(close), minsToChange,
+    label: isOpen
+      ? '🍽️ Puedes comer (comidas planificadas). La cocina cierra a las ' + fmtHM(close) + ', en ' + fmtCountdown(minsToChange) + '.'
+      : '🔒 Cocina cerrada hasta las ' + fmtHM(open) + ' (faltan ' + fmtCountdown(minsToChange) + '). Agua, té sin azúcar y a dormir: nada de picar.' };
+}
+function slipsOn(dateISO) { return (strictCfg().slips || []).filter((x) => x.date === dateISO); }
+/* Ajuste seguro tras un pecado: más pasos, misma proteína. Sin recortes. */
+function stepsGoalToday() {
+  const base = 8000;
+  if (!strictOn()) return base;
+  const ayer = slipsOn(addDays(todayISO(), -1)).length;
+  return base + Math.min(3000, ayer * 1500);
+}
+function strictSlipComment(what) {
+  const cp = caloriesProtein();
+  return 'Registrado: ' + what + '. Sin culpa y sin drama, pero queda apuntado. '
+    + 'Hoy no compensas dejando de comer: eso no lo hacemos. Mañana sumas 1.500 pasos extra '
+    + 'y cumples tu proteína' + (cp ? ' (' + cp.protein + ' g)' : '') + '. '
+    + 'La próxima vez, antes de abrir la nevera, pregúntate: ¿hambre de verdad o aburrimiento?';
+}
+function strictCard() {
+  const cfg = strictCfg();
+  const goal = S.profile ? S.profile.goal : 'grasa-musculo';
+  let h = '<div class="card accent strict-card"><h2>🚫 Modo estricto · entrenador Muse</h2>';
+  if (!cfg.enabled) {
+    h += '<p>¿Quieres que te lo diga claro? Activa el modo estricto y te diré <strong>qué no puedes comer</strong> '
+      + 'y <strong>cuándo no puedes comer</strong>, con la cocina cerrada tras la cena. Firme, sin humillarte '
+      + 'y sin locuras: nada de ayunos extremos ni dietas de hambre.</p>';
+  } else {
+    const st = kitchenStatus();
+    const hoy = slipsOn(todayISO());
+    const ayer = slipsOn(addDays(todayISO(), -1));
+    h += '<p class="strict-status">' + esc(st.label) + '</p>'
+      + '<p>Ventana de comidas: <strong>' + st.openAt + '–' + st.closeAt + '</strong>. Fuera de ahí, cocina cerrada. '
+      + 'Dentro, solo comidas planificadas: nada de picar entre horas salvo lo previsto en tu menú. '
+      + 'Última comida 2-3 h antes de dormir.</p>'
+      + (ayer.length ? '<p><strong>Ajuste de hoy por lo de ayer:</strong> objetivo de pasos ' + fmtMiles(stepsGoalToday())
+          + ' y proteína completa. Sin recortar comida.</p>' : '')
+      + '<h3>🚫 Qué NO comes' + (goal === 'musculo' ? ' (aunque busques músculo, esto no construye nada)' : ' para perder grasa y ganar músculo') + '</h3>'
+      + '<ul class="strict-list">'
+      + STRICT_FORBIDDEN.map(([no, si]) => '<li><strong>' + esc(no) + '</strong><br><span class="muted">En su lugar: ' + esc(si) + '.</span></li>').join('')
+      + '</ul>'
+      + '<p class="muted small">Regla de oro: si no está en tu menú o en la lista de la compra, no entra en casa. '
+      + 'Nunca por debajo de 1.200 kcal al día ni ayunos prolongados. Si tomas medicación o tienes una condición, '
+      + 'comenta este modo con tu médico antes de seguirlo. Si te mareas, paras y consultas.</p>'
+      + (hoy.length ? '<p>Hoy llevas registrado: ' + hoy.map((x) => esc(x.what) + ' (' + esc(x.time) + ')').join(', ')
+          + '. Mañana: +1.500 pasos y proteína completa.</p>' : '<p>Hoy, limpio. Así se hace.</p>')
+      + '<button class="btn btn-block btn-big" id="strictSlip" type="button">😬 He pecado</button>'
+      + '<div class="row" style="margin-top:12px"><div><label for="strictOpen">Cocina abre</label>'
+      + '<input id="strictOpen" type="time" value="' + esc(cfg.open) + '"></div>'
+      + '<div><label for="strictClose">Cocina cierra</label>'
+      + '<input id="strictClose" type="time" value="' + esc(cfg.close) + '"></div></div>'
+      + '<button class="btn btn-block" id="strictHours" type="button" style="margin-top:8px">Guardar horarios</button>'
+      + '<p class="muted small">Los avisos son dentro de la app al abrirla: en la versión web no hay notificaciones con la app cerrada.</p>';
+  }
+  h += '<div class="checkrow"><input type="checkbox" id="strictOn" ' + (cfg.enabled ? 'checked' : '') + '>'
+    + '<label for="strictOn"><strong>Modo estricto activado</strong> (activa también el entrenador)</label></div></div>';
+  return h;
+}
+let strictReminded = false;
+function bindStrictCard() {
+  const on = $('#strictOn');
+  if (on) on.onchange = () => {
+    if (!S.trainer.strict) S.trainer.strict = { enabled: false, open: '07:00', close: '21:00', slips: [] };
+    S.trainer.strict.enabled = on.checked;
+    if (on.checked) S.trainer.enabled = true;
+    save(); render();
+    toast(on.checked ? '🚫 Modo estricto activado. Sin excusas, con cabeza.' : 'Modo estricto desactivado');
+    if (on.checked) trainerSpeak('Modo estricto activado. ' + kitchenStatus().label);
+  };
+  const hours = $('#strictHours');
+  if (hours) hours.onclick = () => {
+    const o = $('#strictOpen').value, c = $('#strictClose').value;
+    if (!/^\d{2}:\d{2}$/.test(o) || !/^\d{2}:\d{2}$/.test(c)) return toast('Pon horas válidas, por ejemplo 07:00 y 21:00');
+    if (o === c) return toast('La hora de abrir y cerrar no pueden ser la misma');
+    S.trainer.strict.open = o; S.trainer.strict.close = c; save(); render();
+    toast('Ventana de comidas: ' + o + '–' + c);
+  };
+  const slip = $('#strictSlip');
+  if (slip) slip.onclick = () => {
+    const opts = ['Dulce o bollería', 'Alcohol', 'Frito o comida rápida', 'Snack entre horas', 'Comí con la cocina cerrada', 'Otro'];
+    openModal('<h2>😬 He pecado</h2><p>Dilo claro, sin culpa. Lo registro y ajustamos mañana con pasos y proteína, nunca dejando de comer.</p>'
+      + opts.map((o) => '<button class="btn btn-block" data-slip="' + esc(o) + '" type="button" style="margin:6px 0">' + esc(o) + '</button>').join('')
+      + '<button class="btn btn-block btn-ghost" id="slipCancel" type="button">Mejor no, no he pecado</button>');
+    $$('[data-slip]').forEach((b) => b.onclick = () => {
+      const now = new Date();
+      const time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      if (!Array.isArray(S.trainer.strict.slips)) S.trainer.strict.slips = [];
+      S.trainer.strict.slips.push({ date: todayISO(), time, what: b.dataset.slip });
+      save(); render();
+      const msg = strictSlipComment(b.dataset.slip);
+      openModal('<h2>🧠 Tu entrenador Muse</h2><p>' + esc(msg) + '</p>'
+        + '<button class="btn btn-primary btn-block btn-big" id="slipOk" type="button">Entendido</button>');
+      trainerSpeak(msg);
+      $('#slipOk').onclick = closeModal;
+    });
+    $('#slipCancel').onclick = closeModal;
+  };
+  if (strictOn() && !strictReminded) {
+    strictReminded = true;
+    const st = kitchenStatus();
+    if (!st.open) toast(st.label);
+  }
 }
 
 /* ---------------- Maniquí animado anatómico (SVG + SMIL) ----------------
@@ -1078,7 +1240,7 @@ function caloriesProtein() {
   let kcal = bmr * actF;
   if (p.goal === 'grasa-musculo' || p.goal === 'perder-peso') kcal -= 350;
   if (p.goal === 'musculo') kcal += 250;
-  return { kcal: Math.round(kcal / 10) * 10, protein: Math.round(w * 1.8) };
+  return { kcal: Math.max(1200, Math.round(kcal / 10) * 10), protein: Math.round(w * 1.8) };
 }
 function medsDueToday() {
   const t = todayISO(); const due = [];
@@ -1121,6 +1283,7 @@ function hoyView() {
   if (lowStock.length) h += '<div class="card amber"><strong>⚠ Pocas pastillas:</strong> '
     + lowStock.map((m) => esc(m.name) + ' (' + m.stock + ')').join(', ') + '. Pide reposición con tiempo.</div>';
   h += trainerCard();
+  h += strictCard();
   h += museCommentsCard();
   h += '<div class="card"><h2>' + (trainToday ? 'Entrenamiento de hoy' : 'Hoy toca descanso') + '</h2>';
   if (trainToday) {
@@ -1163,6 +1326,7 @@ function bindHoy() {
   };
   $$('[data-med]').forEach((c) => c.onchange = () => toggleMed(c.dataset.med, c.dataset.time, c.checked));
   bindTrainerCard();
+  bindStrictCard();
   bindExerciseRows();
 }
 function quickSteps() {
@@ -1542,7 +1706,7 @@ function allergyHit(text) {
 function dietView() {
   const cp = caloriesProtein();
   const nut = S.nutrition[todayISO()] || { protein: 0, water: 0 };
-  let h = '<div class="card"><h2>Hoy: proteína y agua</h2>'
+  let h = strictCard() + '<div class="card"><h2>Hoy: proteína y agua</h2>'
     + '<p>Proteína: <strong>' + nut.protein + ' / ' + (cp ? cp.protein : '—') + ' g</strong></p>'
     + '<div class="progressbar"><i style="width:' + (cp ? Math.min(100, nut.protein / cp.protein * 100) : 0) + '%"></i></div>'
     + '<div class="row" style="margin-top:10px"><button class="btn" data-protein="10" type="button">+10 g</button>'
@@ -1578,6 +1742,7 @@ function dietView() {
   return h;
 }
 function bindDiet() {
+  bindStrictCard();
   $$('[data-protein]').forEach((b) => b.onclick = () => {
     const t = todayISO(); const n = S.nutrition[t] || { protein: 0, water: 0 };
     n.protein = Math.max(0, n.protein + parseInt(b.dataset.protein, 10));
@@ -1779,12 +1944,12 @@ function devicesCard() {
     + '<div class="muted small">Conexión: ' + esc(via) + '<br>Aporta: ' + esc(data) + '</div></div>'
     + '<span class="chip">' + esc(status) + '</span></div>';
   return '<div class="card"><h2>⌚ Dispositivos</h2>'
-    + '<p class="muted small">Esta versión web/PWA aún no lee Health Connect ni se conecta directamente por Bluetooth: apunta los datos a mano. La lectura automática del Galaxy Watch llegará con la versión Android. Tutoriales en <strong>Ayuda → 12. Cómo sincronizar tu Galaxy Watch</strong> y <strong>13. Cómo emparejar y usar tu báscula</strong>. Modelos previstos:</p>'
+    + '<p class="muted small">Esta versión web/PWA aún no lee Health Connect ni se conecta directamente por Bluetooth: apunta los datos a mano. La lectura automática del Galaxy Watch llegará con la versión Android. Tutoriales en <strong>Ayuda → 13. Cómo sincronizar tu Galaxy Watch</strong> y <strong>13. Cómo emparejar y usar tu báscula</strong>. Modelos previstos:</p>'
     + dev('⌚', 'Samsung Galaxy Watch (Watch4 a Watch9/Ultra2) / Galaxy Fit3', 'Samsung Health → Health Connect → app Android', 'pasos, sueño, pulso y entrenamientos (con su distancia y calorías)', 'Android')
     + dev('❤️', 'Polar H10 (banda de pecho)', 'Bluetooth estándar', 'frecuencia cardíaca precisa entrenando', 'Pendiente')
     + dev('🩺', 'Beurer BM 54', 'Bluetooth estándar de presión arterial', 'tensión y pulso automáticos', 'Pendiente')
     + dev('🩺', 'Beurer BM 28 (el tuyo)', 'Sin Bluetooth: foto de la pantalla + confirmar cifras', 'tensión y pulso', 'Manual')
-    + dev('⚖️', 'Medisana BS 444 Connect (recomendada)', 'Bluetooth directo; hoy se apunta a mano (tutorial en Ayuda → 13)', 'peso, grasa, músculo y agua (orientativos)', 'Manual')
+    + dev('⚖️', 'Medisana BS 444 Connect (recomendada)', 'Bluetooth directo; hoy se apunta a mano (tutorial en Ayuda → 14)', 'peso, grasa, músculo y agua (orientativos)', 'Manual')
     + dev('⚖️', 'Alternativas: Xiaomi Mi Body Composition Scale 2 · Beurer BF 700', 'Bluetooth directo', 'peso y composición corporal', 'Pendiente')
     + '<p class="muted small">⚠ La Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.</p>'
     + '<p><strong>💬 Muse comenta tu báscula:</strong> ' + esc(scaleComment()) + '</p>'
@@ -1989,16 +2154,17 @@ function openHelp() {
     + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
     + sec('5. Entrenador personal gobernado por Muse', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan</strong> con el interruptor «Modo entrenador personal». Cada día de entreno, al empezar la sesión guiada, te hará un mini chequeo con botones grandes: cómo dormiste, tu energía y si tienes agujetas o dolor. Con eso ajusta la sesión: <strong>suave</strong> (una serie menos y pesos más ligeros), <strong>normal</strong> o <strong>fuerte</strong> (pesos un 5 % más altos, sin pasar de tu rango prudente). Si marcas <strong>dolor agudo o articular</strong>, te recomendará descanso o movilidad suave: hazle caso y, si el dolor sigue, consulta a un profesional sanitario. Durante la sesión verás sus mensajes en pantalla (ánimo, técnica y siguiente ejercicio) y al terminar te dejará un resumen con consejo para mañana. La <strong>voz</strong> es opcional: actívala con su interruptor y te hablará en español si tu navegador lo soporta; si no, los mensajes seguirán en pantalla. Con la voz activada, Muse <strong>narra cada ejercicio</strong> (nombre, series, peso y clave técnica) y con el botón <strong>🔢 Contar serie con Muse</strong> te <strong>cuenta las repeticiones en voz alta</strong> al ritmo que elijas (lento, normal o rápido); puedes parar la cuenta cuando quieras y marcar la serie como hecha. Es la voz de tu móvil con textos de Muse, no un vídeo real. Es lógica diseñada por Muse dentro de la app: no es Muse en directo ni supervisión médica, y no sustituye a un entrenador ni a tu médico.')
     + sec('6. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
-    + sec('7. Progreso y comentarios de Muse', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana. En <strong>Hoy</strong>, <strong>Progreso</strong> y <strong>Salud → Dispositivos</strong> verás los <strong>💬 Comentarios de Muse</strong>: tu entrenador comenta la tendencia de la báscula a 7 y 30 días, grasa y músculo si los apuntas, y tu reloj (pasos frente a objetivo, sueño y actividad). Son orientativos, sin diagnosticar; hoy con datos apuntados a mano y en la app Android con los datos automáticos de báscula y reloj.')
-    + sec('8. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
-    + sec('9. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
-    + sec('10. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
-    + sec('11. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web/PWA aún no lee Health Connect ni se conecta por Bluetooth: apunta los datos a mano. La lectura automática llegará con la versión Android.')
-    + sec('12. Cómo sincronizar tu Galaxy Watch', '<strong>Compatible:</strong> Galaxy Watch4, 4 Classic, 5, 5 Pro, 6, 6 Classic, FE, 7, Ultra, 8, 8 Classic, 9 y Ultra2, siempre que Samsung Health comparta con Health Connect en tu móvil.<br><br><strong>Paso 1. En Samsung Health:</strong> abre Samsung Health → Ajustes → Health Connect. Activa la sincronización y comparte <strong>pasos, frecuencia cardiaca, sueño y ejercicio</strong>.<br><strong>Paso 2. En la app Android de ELDOMTECS Salud:</strong> entra en Salud → Dispositivos → Galaxy Watch → Conectar con Health Connect y permite la lectura de esos datos. En esta versión web/PWA ese botón aún no lee datos: la lectura automática es de la versión Android.<br><strong>Paso 3. Comprobar que sincroniza:</strong> mira los pasos de hoy en Samsung Health y compáralos con los de la app. Si no coinciden, abre Samsung Health para forzar la sincronización, espera unos minutos y vuelve a abrir la app. Revisa también en Ajustes de Android → Health Connect → Permisos que Samsung Health puede escribir y ELDOMTECS Salud puede leer.<br><br><strong>Qué datos llegan:</strong> pasos, sueño, frecuencia cardiaca y entrenamientos, con la distancia y las calorías de cada ejercicio.<br><strong>Qué no llega por esta vía:</strong> la frecuencia cardiaca en reposo y la distancia diaria fuera de ejercicio no pasan por Health Connect desde Samsung Health; si la app estima algo parecido de noche, irá etiquetado como estimación, nunca como dato del reloj. ECG, tensión arterial y composición corporal propietarios de Samsung tampoco pasan de forma fiable, así que no se prometen en la app. Apunta a mano lo que falte; la edición manual siempre seguirá disponible.')
-    + sec('13. Cómo emparejar y usar tu báscula', '<strong>Báscula recomendada:</strong> Medisana BS 444 Connect, por Bluetooth directo. <strong>Ojo:</strong> la Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.<br><br><strong>Paso 1. Encender:</strong> pon la báscula sobre suelo duro y plano (nunca alfombra), pulsa o súbete un segundo para despertarla y espera a que marque 0,0.<br><strong>Paso 2. Emparejar:</strong> en tu móvil activa el Bluetooth. La primera vez, sigue las instrucciones de la báscula para ponerla en modo emparejamiento y selecciónala cuando aparezca; si pide PIN, prueba 0000 o 1234 según su manual. No la emparejes desde los ajustes de Bluetooth si su manual dice que se enlaza desde la app: cada modelo manda.<br><strong>Paso 3. Pesarte bien:</strong> por la mañana, tras ir al baño y antes de desayunar, descalzo, siempre en el mismo sitio y a la misma hora. Súbete, quédate quieto con los pies en los electrodos y espera a que el número se fije. La composición corporal (grasa, músculo, agua) necesita pies descalzos y es solo orientativa: cambia con la hidratación, no te obsesiones con un día suelto, mira la tendencia de semanas.<br><strong>Paso 4. Apuntarlo:</strong> en esta versión web/PWA la báscula aún no se conecta sola: apunta peso, grasa, músculo y agua a mano en <strong>Hoy → + Peso</strong> o en Progreso. La lectura automática por Bluetooth llegará con la versión Android; hasta entonces, el dato a mano manda igual.')
-    + sec('14. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
-    + sec('15. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
-    + sec('16. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
+    + sec('7. Modo estricto: qué no comer y cuándo no comer', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan → Dieta</strong> con el interruptor «Modo estricto activado» de la tarjeta 🚫 (activa también el entrenador). Tu entrenador Muse te dirá claro: <strong>qué no comes</strong> (bebidas azucaradas, alcohol, bollería, fritos, embutidos grasos, snacks, azúcar añadido, pan blanco en exceso, quesos grasos a diario y comida rápida), cada uno con su sustituto permitido, y <strong>cuándo no comes</strong>: ventana de comidas por defecto <strong>07:00–21:00</strong>, cocina cerrada fuera de ahí y última comida 2-3 h antes de dormir. En <strong>Hoy</strong> verás el estado según la hora («puedes comer» o «cocina cerrada hasta las…») con cuenta atrás. Para <strong>cambiar los horarios</strong>, usa los campos «Cocina abre» y «Cocina cierra» de la tarjeta y pulsa «Guardar horarios». Si caes, pulsa <strong>«😬 He pecado»</strong>: se registra sin culpa y mañana sumas 1.500 pasos y proteína completa, nunca dejando de comer. Seguridad: firme pero sin humillarte; nada de ayunos extremos, purgas ni dietas por debajo de 1.200 kcal. Si tomas medicación o tienes una condición, coméntalo con tu médico; si te mareas, paras y consultas. Los avisos son dentro de la app al abrirla: la versión web no manda notificaciones con la app cerrada.')
+    + sec('8. Progreso y comentarios de Muse', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana. En <strong>Hoy</strong>, <strong>Progreso</strong> y <strong>Salud → Dispositivos</strong> verás los <strong>💬 Comentarios de Muse</strong>: tu entrenador comenta la tendencia de la báscula a 7 y 30 días, grasa y músculo si los apuntas, y tu reloj (pasos frente a objetivo, sueño y actividad). Son orientativos, sin diagnosticar; hoy con datos apuntados a mano y en la app Android con los datos automáticos de báscula y reloj.')
+    + sec('9. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
+    + sec('10. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
+    + sec('11. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
+    + sec('12. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web/PWA aún no lee Health Connect ni se conecta por Bluetooth: apunta los datos a mano. La lectura automática llegará con la versión Android.')
+    + sec('13. Cómo sincronizar tu Galaxy Watch', '<strong>Compatible:</strong> Galaxy Watch4, 4 Classic, 5, 5 Pro, 6, 6 Classic, FE, 7, Ultra, 8, 8 Classic, 9 y Ultra2, siempre que Samsung Health comparta con Health Connect en tu móvil.<br><br><strong>Paso 1. En Samsung Health:</strong> abre Samsung Health → Ajustes → Health Connect. Activa la sincronización y comparte <strong>pasos, frecuencia cardiaca, sueño y ejercicio</strong>.<br><strong>Paso 2. En la app Android de ELDOMTECS Salud:</strong> entra en Salud → Dispositivos → Galaxy Watch → Conectar con Health Connect y permite la lectura de esos datos. En esta versión web/PWA ese botón aún no lee datos: la lectura automática es de la versión Android.<br><strong>Paso 3. Comprobar que sincroniza:</strong> mira los pasos de hoy en Samsung Health y compáralos con los de la app. Si no coinciden, abre Samsung Health para forzar la sincronización, espera unos minutos y vuelve a abrir la app. Revisa también en Ajustes de Android → Health Connect → Permisos que Samsung Health puede escribir y ELDOMTECS Salud puede leer.<br><br><strong>Qué datos llegan:</strong> pasos, sueño, frecuencia cardiaca y entrenamientos, con la distancia y las calorías de cada ejercicio.<br><strong>Qué no llega por esta vía:</strong> la frecuencia cardiaca en reposo y la distancia diaria fuera de ejercicio no pasan por Health Connect desde Samsung Health; si la app estima algo parecido de noche, irá etiquetado como estimación, nunca como dato del reloj. ECG, tensión arterial y composición corporal propietarios de Samsung tampoco pasan de forma fiable, así que no se prometen en la app. Apunta a mano lo que falte; la edición manual siempre seguirá disponible.')
+    + sec('14. Cómo emparejar y usar tu báscula', '<strong>Báscula recomendada:</strong> Medisana BS 444 Connect, por Bluetooth directo. <strong>Ojo:</strong> la Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.<br><br><strong>Paso 1. Encender:</strong> pon la báscula sobre suelo duro y plano (nunca alfombra), pulsa o súbete un segundo para despertarla y espera a que marque 0,0.<br><strong>Paso 2. Emparejar:</strong> en tu móvil activa el Bluetooth. La primera vez, sigue las instrucciones de la báscula para ponerla en modo emparejamiento y selecciónala cuando aparezca; si pide PIN, prueba 0000 o 1234 según su manual. No la emparejes desde los ajustes de Bluetooth si su manual dice que se enlaza desde la app: cada modelo manda.<br><strong>Paso 3. Pesarte bien:</strong> por la mañana, tras ir al baño y antes de desayunar, descalzo, siempre en el mismo sitio y a la misma hora. Súbete, quédate quieto con los pies en los electrodos y espera a que el número se fije. La composición corporal (grasa, músculo, agua) necesita pies descalzos y es solo orientativa: cambia con la hidratación, no te obsesiones con un día suelto, mira la tendencia de semanas.<br><strong>Paso 4. Apuntarlo:</strong> en esta versión web/PWA la báscula aún no se conecta sola: apunta peso, grasa, músculo y agua a mano en <strong>Hoy → + Peso</strong> o en Progreso. La lectura automática por Bluetooth llegará con la versión Android; hasta entonces, el dato a mano manda igual.')
+    + sec('15. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
+    + sec('16. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
+    + sec('17. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
     + '<p class="muted small">Esta app orienta sobre hábitos saludables; no diagnostica ni sustituye a tu médico.</p>'
     + '<p class="muted small"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
     + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong> · ' + APP_VERSION + '</p>'
