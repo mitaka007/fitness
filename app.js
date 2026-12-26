@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 19.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 20.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 19';
+const APP_VERSION = 'Versión 20';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -420,6 +420,7 @@ function trainerSummary(doneSets, totalSets) {
     manana: 'Para mañana: camina tus pasos, apunta a ' + (cp ? cp.protein + ' g de proteína' : 'tu proteína objetivo')
       + ' y duerme bien: el músculo se construye descansando.'
       + (strictOn() ? ' Modo estricto: ' + kitchenStatus().label + ' Prohibidos sin negociar.' : '')
+      + ' ' + motivaDelDia()
       + ' Báscula: ' + scaleComment() + ' Reloj: ' + watchComment() };
 }
 
@@ -462,7 +463,7 @@ function scaleComment() {
     : 'Peso estable esta semana: si buscas perder grasa, revisa proteína, pasos y sueño antes de recortar más comida.';
   else if (d7 < 0) consejo = d7 < -1
     ? 'Bajas rápido: ojo con perder músculo. Mantén proteína alta y fuerza; si el bajón no era buscado, coméntalo con tu médico.'
-    : 'Bajando a buen ritmo. Mantén proteína y entrenamiento de fuerza para que lo que se vaya sea grasa.';
+    : 'Bajando a buen ritmo. Mantén proteína y entrenamiento de fuerza para que lo que se vaya sea grasa: menos barriga, más energía y mejor circulación.';
   else consejo = goal === 'musculo'
     ? 'Subiendo: si la fuerza también sube, vas bien; vigila que la cintura no se dispare.'
     : 'Subiendo esta semana: puede ser agua o comida de ayer. Mira la tendencia de 30 días y suma pasos antes de preocuparte.';
@@ -499,6 +500,7 @@ function museCommentsCard() {
     + '<p><strong>⚖️ Báscula:</strong> ' + esc(scaleComment()) + '</p>'
     + '<p><strong>⌚ Reloj y actividad:</strong> ' + esc(watchComment()) + '</p>'
     + (strictOn() ? '<p><strong>🚫 Modo estricto:</strong> ' + esc(kitchenStatus().label) + ' Objetivo de pasos de hoy: ' + fmtMiles(stepsGoalToday()) + '.</p>' : '')
+    + (motivaLinea() ? '<p><strong>🔥 Ánimo:</strong> ' + esc(motivaLinea()) + '</p>' : '')
     + '<p class="muted small">Comentarios orientativos de tu entrenador Muse, sin diagnosticar. Hoy los datos se apuntan a mano; en la app Android llegarán solos de la báscula y del reloj vía Health Connect.</p></div>';
 }
 
@@ -574,6 +576,28 @@ function strictSlipComment(what) {
     + 'y cumples tu proteína' + (cp ? ' (' + cp.protein + ' g)' : '') + '. '
     + 'La próxima vez, antes de abrir la nevera, pregúntate: ¿hambre de verdad o aburrimiento?';
 }
+
+/* Ánimo del entrenador: bajar kilos, mejorar físico y potencia sexual.
+   Honesto: perder grasa abdominal, dormir, fuerza y caminar suelen mejorar
+   energía, circulación y libido en general. Sin prometer resultados médicos
+   ni tratar disfunción: si hay problemas persistentes, médico. */
+const MOTIVA = [
+  'Cada kilo de grasa que se va es barriga que deja de estorbar: más aire, más energía y mejor circulación. Eso también se nota en la cama.',
+  'Fuerza, pasos y sueño: la receta aburrida que funciona. Un hombre que entrena y duerme bien rinde mejor en todo, también en lo íntimo.',
+  'La grasa abdominal baja la testosterona y la energía. Cada semana cumpliendo es un paso para recuperarla, sin pastillas milagro.',
+  'No busques motivación, busca constancia: cocina cerrada a tu hora, proteína en el plato y a entrenar. El físico y la potencia vienen detrás.',
+  'Caminar después de comer no solo baja la barriga: mejora la circulación. Y la circulación, ya sabes dónde se nota.',
+  'Duerme 7-8 horas: de noche se fabrica la testosterona. Trasnochar picando en la cocina es lo contrario de lo que quieres.',
+  'Hoy no negocias contigo: entrenas, comes lo planificado y cierras la cocina. Dentro de unas semanas el espejo y tu pareja lo notarán.'
+];
+function motivaDelDia() {
+  const d = new Date();
+  const n = Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000);
+  return MOTIVA[n % MOTIVA.length];
+}
+function motivaLinea() {
+  return strictOn() || (S.trainer && S.trainer.enabled) ? motivaDelDia() : '';
+}
 function strictCard() {
   const cfg = strictCfg();
   const goal = S.profile ? S.profile.goal : 'grasa-musculo';
@@ -581,12 +605,13 @@ function strictCard() {
   if (!cfg.enabled) {
     h += '<p>¿Quieres que te lo diga claro? Activa el modo estricto y te diré <strong>qué no puedes comer</strong> '
       + 'y <strong>cuándo no puedes comer</strong>, con la cocina cerrada tras la cena. Firme, sin humillarte '
-      + 'y sin locuras: nada de ayunos extremos ni dietas de hambre.</p>';
+      + 'y sin locuras: nada de ayunos extremos ni dietas de hambre. Te animaré a bajar kilos, mejorar el físico y la potencia: grasa abdominal fuera, fuerza, pasos y sueño suelen mejorar energía, circulación y libido. Sin promesas médicas: si hay problemas persistentes, médico.</p>';
   } else {
     const st = kitchenStatus();
     const hoy = slipsOn(todayISO());
     const ayer = slipsOn(addDays(todayISO(), -1));
     h += '<p class="strict-status">' + esc(st.label) + '</p>'
+      + '<p><strong>🔥 Ánimo de hoy:</strong> ' + esc(motivaDelDia()) + '</p>'
       + '<p>Ventana de comidas: <strong>' + st.openAt + '–' + st.closeAt + '</strong>. Fuera de ahí, cocina cerrada. '
       + 'Dentro, solo comidas planificadas: nada de picar entre horas salvo lo previsto en tu menú. '
       + 'Última comida 2-3 h antes de dormir.</p>'
@@ -2154,7 +2179,7 @@ function openHelp() {
     + sec('4. Sesión guiada', 'Pulsa «Empezar sesión guiada», escribe los kg y repeticiones reales y marca cada serie como «Hecha»: el temporizador de descanso arranca solo y avisa con sonido y vibración si tu móvil lo permite. Si un ejercicio duele o te falta material, cámbialo con el botón de cambiar.')
     + sec('5. Entrenador personal gobernado por Muse', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan</strong> con el interruptor «Modo entrenador personal». Cada día de entreno, al empezar la sesión guiada, te hará un mini chequeo con botones grandes: cómo dormiste, tu energía y si tienes agujetas o dolor. Con eso ajusta la sesión: <strong>suave</strong> (una serie menos y pesos más ligeros), <strong>normal</strong> o <strong>fuerte</strong> (pesos un 5 % más altos, sin pasar de tu rango prudente). Si marcas <strong>dolor agudo o articular</strong>, te recomendará descanso o movilidad suave: hazle caso y, si el dolor sigue, consulta a un profesional sanitario. Durante la sesión verás sus mensajes en pantalla (ánimo, técnica y siguiente ejercicio) y al terminar te dejará un resumen con consejo para mañana. La <strong>voz</strong> es opcional: actívala con su interruptor y te hablará en español si tu navegador lo soporta; si no, los mensajes seguirán en pantalla. Con la voz activada, Muse <strong>narra cada ejercicio</strong> (nombre, series, peso y clave técnica) y con el botón <strong>🔢 Contar serie con Muse</strong> te <strong>cuenta las repeticiones en voz alta</strong> al ritmo que elijas (lento, normal o rápido); puedes parar la cuenta cuando quieras y marcar la serie como hecha. Es la voz de tu móvil con textos de Muse, no un vídeo real. Es lógica diseñada por Muse dentro de la app: no es Muse en directo ni supervisión médica, y no sustituye a un entrenador ni a tu médico.')
     + sec('6. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
-    + sec('7. Modo estricto: qué no comer y cuándo no comer', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan → Dieta</strong> con el interruptor «Modo estricto activado» de la tarjeta 🚫 (activa también el entrenador). Tu entrenador Muse te dirá claro: <strong>qué no comes</strong> (bebidas azucaradas, alcohol, bollería, fritos, embutidos grasos, snacks, azúcar añadido, pan blanco en exceso, quesos grasos a diario y comida rápida), cada uno con su sustituto permitido, y <strong>cuándo no comes</strong>: ventana de comidas por defecto <strong>07:00–21:00</strong>, cocina cerrada fuera de ahí y última comida 2-3 h antes de dormir. En <strong>Hoy</strong> verás el estado según la hora («puedes comer» o «cocina cerrada hasta las…») con cuenta atrás. Para <strong>cambiar los horarios</strong>, usa los campos «Cocina abre» y «Cocina cierra» de la tarjeta y pulsa «Guardar horarios». Si caes, pulsa <strong>«😬 He pecado»</strong>: se registra sin culpa y mañana sumas 1.500 pasos y proteína completa, nunca dejando de comer. Seguridad: firme pero sin humillarte; nada de ayunos extremos, purgas ni dietas por debajo de 1.200 kcal. Si tomas medicación o tienes una condición, coméntalo con tu médico; si te mareas, paras y consultas. Los avisos son dentro de la app al abrirla: la versión web no manda notificaciones con la app cerrada.')
+    + sec('7. Modo estricto: qué no comer y cuándo no comer', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan → Dieta</strong> con el interruptor «Modo estricto activado» de la tarjeta 🚫 (activa también el entrenador). Tu entrenador Muse te dirá claro: <strong>qué no comes</strong> (bebidas azucaradas, alcohol, bollería, fritos, embutidos grasos, snacks, azúcar añadido, pan blanco en exceso, quesos grasos a diario y comida rápida), cada uno con su sustituto permitido, y <strong>cuándo no comes</strong>: ventana de comidas por defecto <strong>07:00–21:00</strong>, cocina cerrada fuera de ahí y última comida 2-3 h antes de dormir. En <strong>Hoy</strong> verás el estado según la hora («puedes comer» o «cocina cerrada hasta las…») con cuenta atrás. Para <strong>cambiar los horarios</strong>, usa los campos «Cocina abre» y «Cocina cierra» de la tarjeta y pulsa «Guardar horarios». Si caes, pulsa <strong>«😬 He pecado»</strong>: se registra sin culpa y mañana sumas 1.500 pasos y proteína completa, nunca dejando de comer. Seguridad: firme pero sin humillarte; nada de ayunos extremos, purgas ni dietas por debajo de 1.200 kcal. Si tomas medicación o tienes una condición, coméntalo con tu médico; si te mareas, paras y consultas. Los avisos son dentro de la app al abrirla: la versión web no manda notificaciones con la app cerrada. Con el entrenador o el modo estricto activados verás también el <strong>🔥 Ánimo de hoy</strong>: mensajes para bajar kilos, mejorar el físico y la potencia sexual, con honestidad —perder grasa abdominal, dormir bien, entrenar fuerza y caminar suelen mejorar energía, circulación y libido en general, sin prometer resultados médicos ni tratar ninguna disfunción; si hay problemas persistentes, al médico—.')
     + sec('8. Progreso y comentarios de Muse', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana. En <strong>Hoy</strong>, <strong>Progreso</strong> y <strong>Salud → Dispositivos</strong> verás los <strong>💬 Comentarios de Muse</strong>: tu entrenador comenta la tendencia de la báscula a 7 y 30 días, grasa y músculo si los apuntas, y tu reloj (pasos frente a objetivo, sueño y actividad). Son orientativos, sin diagnosticar; hoy con datos apuntados a mano y en la app Android con los datos automáticos de báscula y reloj.')
     + sec('9. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
     + sec('10. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
