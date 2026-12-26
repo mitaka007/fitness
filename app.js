@@ -1,9 +1,9 @@
 'use strict';
 /* ELDOMTECS Salud y Forma Física — PWA local-first
-   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 20.
+   Creado por ELDOMTECS INNOVACIONES Y MUSE. Versión 21.
    Los datos se guardan solo en este dispositivo (localStorage). */
 const LS_KEY = 'eldomtecs_salud_v1';
-const APP_VERSION = 'Versión 20';
+const APP_VERSION = 'Versión 21';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -31,6 +31,7 @@ function defaultState() {
     lastWeights: {},             // ejercicio -> {kg, reps, sets}
     reminders: { workout: true, weigh: true, bp: true, meds: true, cycle: true },
     goals: [],
+    photos: { everyDays: 14, lastDate: null },  // fotos de progreso: imágenes en IndexedDB, solo en el móvil
     trainer: { enabled: false, voice: false, checkins: {}, history: [], nextAdjust: 0, pace: 'normal',
       strict: { enabled: false, open: '07:00', close: '21:00', slips: [] } }
   };
@@ -1309,6 +1310,8 @@ function hoyView() {
     + lowStock.map((m) => esc(m.name) + ' (' + m.stock + ')').join(', ') + '. Pide reposición con tiempo.</div>';
   h += trainerCard();
   h += strictCard();
+  if (photoDue().due) h += '<div class="card amber"><strong>' + esc(photoDue().label) + '</strong>'
+    + '<button class="btn btn-block" data-go="progreso" type="button" style="margin-top:8px">Ir a fotos de progreso</button></div>';
   h += museCommentsCard();
   h += '<div class="card"><h2>' + (trainToday ? 'Entrenamiento de hoy' : 'Hoy toca descanso') + '</h2>';
   if (trainToday) {
@@ -1795,6 +1798,185 @@ function bindDiet() {
   const sr = $('#shopReset'); if (sr) sr.onclick = () => { S.shopping = {}; save(); render(); };
 }
 
+
+/* ---------------- Fotos de progreso ----------------
+   Imágenes SOLO en este móvil (IndexedDB), nunca salen a ningún servidor.
+   Se reducen a máx. 900 px JPEG para no llenar el espacio. Recordatorio
+   cada X días (defecto 14, configurable) dentro de la app al abrirla. */
+let progressPhotos = null; // caché en memoria [{id,date,kind,kg,dataUrl}]
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('sin IndexedDB'));
+    const req = window.indexedDB.open('eldomtecs-salud', 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore('photos', { keyPath: 'id' }); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbPhotos(op, arg) {
+  const db = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('photos', op === 'getAll' ? 'readonly' : 'readwrite');
+    const store = tx.objectStore('photos');
+    const req = op === 'getAll' ? store.getAll() : op === 'put' ? store.put(arg) : store.delete(arg);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => db.close();
+  });
+}
+async function loadProgressPhotos() {
+  try {
+    const rows = await idbPhotos('getAll');
+    progressPhotos = (rows || []).sort((a, b) => a.date < b.date ? -1 : 1);
+  } catch (e) { progressPhotos = []; }
+  return progressPhotos;
+}
+function photoEveryDays() {
+  const n = S.photos && +S.photos.everyDays;
+  return [7, 14, 30].includes(n) ? n : 14;
+}
+function photoDue() {
+  const every = photoEveryDays();
+  const last = progressPhotos && progressPhotos.length
+    ? progressPhotos[progressPhotos.length - 1].date
+    : (S.photos && S.photos.lastDate) || null;
+  if (!last) return { due: true, days: null, every, label: '📸 Toca tu primera foto de progreso: frontal y lateral, misma luz y distancia. Dentro de ' + every + ' días comparamos.' };
+  const days = diffDays(last, todayISO());
+  if (days >= every) return { due: true, days, every, label: '📸 Toca foto de progreso: han pasado ' + days + ' días desde la última (cada ' + every + '). Misma luz, distancia, postura y ropa.' };
+  return { due: false, days, every, label: 'Próxima foto en ' + (every - days) + ' día(s) (cada ' + every + ' días).' };
+}
+function photoComment() {
+  const n = progressPhotos ? progressPhotos.length : 0;
+  if (!n) return 'Sin fotos aún. La primera es la más importante: es tu «antes». Sin juzgar nada, solo registrar.';
+  const fechas = Array.from(new Set(progressPhotos.map((x) => x.date))).sort();
+  if (fechas.length < 2) return 'Ya tienes tu «antes» guardado. La constancia manda: repite en ' + photoEveryDays() + ' días, misma luz y postura, y comparamos.';
+  const dias = diffDays(fechas[0], fechas[fechas.length - 1]);
+  const w0 = progressPhotos.find((x) => x.date === fechas[0] && x.kg != null);
+  const w1 = progressPhotos.slice().reverse().find((x) => x.date === fechas[fechas.length - 1] && x.kg != null);
+  let extra = '';
+  if (w0 && w1 && w0 !== w1) extra = ' Peso entre la primera y la última: ' + fmtDelta(w1.kg - w0.kg, 'kg') + '.';
+  return fechas.length + ' sesiones de fotos en ' + dias + ' días: eso es constancia, y la constancia es lo que cambia un físico.' + extra
+    + ' Mira postura, cintura y cómo te queda la ropa, no solo la báscula.';
+}
+function photosCard() {
+  const due = photoDue();
+  const list = progressPhotos || [];
+  let h = '<div class="card accent"><h2>📸 Fotos de progreso</h2>'
+    + '<p>' + esc(due.label) + '</p>'
+    + '<p><strong>💬 Muse:</strong> ' + esc(photoComment()) + '</p>'
+    + '<p class="muted small">🔒 Privacidad: las fotos se guardan <strong>solo en este móvil</strong> (IndexedDB), reducidas para no llenar espacio. No se suben a ningún servidor ni salen de aquí. No van en la copia JSON: expórtalas una a una si quieres guardarlas fuera. Puedes borrarlas cuando quieras.</p>'
+    + '<div class="checkrow"><label for="photoEvery">Recordarme cada</label><select id="photoEvery">'
+    + [7, 14, 30].map((d) => '<option value="' + d + '"' + (photoEveryDays() === d ? ' selected' : '') + '>' + d + ' días</option>').join('')
+    + '</select></div>'
+    + '<div class="row" style="margin-top:10px">'
+    + '<button class="btn btn-primary btn-big" id="photoFront" type="button">📷 Foto frontal</button>'
+    + '<button class="btn btn-primary btn-big" id="photoSide" type="button">📷 Foto lateral</button></div>'
+    + '<input type="file" id="photoFile" accept="image/*" capture="environment" style="display:none">';
+  if (list.length) {
+    h += '<div class="photo-grid">' + list.slice().reverse().map((x) =>
+      '<figure><img src="' + x.dataUrl + '" alt="Foto de progreso ' + esc(x.kind) + ' ' + esc(fmtDate(x.date)) + '">'
+      + '<figcaption>' + (x.kind === 'frontal' ? 'Frontal' : 'Lateral') + ' · ' + esc(fmtDate(x.date))
+      + (x.kg != null ? ' · ' + String(x.kg).replace('.', ',') + ' kg' : '') + '<br>'
+      + '<button class="btn btn-ghost" data-photoexp="' + x.id + '" type="button">Exportar</button>'
+      + '<button class="btn btn-ghost" data-photodel="' + x.id + '" type="button">Borrar</button>'
+      + '</figcaption></figure>').join('') + '</div>';
+    if (list.length >= 2) {
+      const opts = (sel) => list.map((x, i) => '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>'
+        + (x.kind === 'frontal' ? 'Frontal' : 'Lateral') + ' · ' + esc(fmtDate(x.date))
+        + (x.kg != null ? ' · ' + String(x.kg).replace('.', ',') + ' kg' : '') + '</option>').join('');
+      h += '<h3>Comparar antes / después</h3>'
+        + '<div class="row"><div><label for="cmpA">Antes</label><select id="cmpA">' + opts(0) + '</select></div>'
+        + '<div><label for="cmpB">Después</label><select id="cmpB">' + opts(list.length - 1) + '</select></div></div>'
+        + '<div class="cmp-wrap"><img id="cmpImgB" alt="Después"><div class="cmp-top" id="cmpTop"><img id="cmpImgA" alt="Antes"></div></div>'
+        + '<input type="range" id="cmpRange" min="0" max="100" value="50" aria-label="Deslizador antes después">'
+        + '<p class="muted small" id="cmpCaption"></p>';
+    }
+  } else if (progressPhotos === null) {
+    h += '<p class="muted">Cargando tus fotos…</p>';
+  }
+  return h + '</div>';
+}
+function drawCompare() {
+  const a = $('#cmpA'), b = $('#cmpB'); if (!a || !b || !progressPhotos) return;
+  const pa = progressPhotos[+a.value], pb = progressPhotos[+b.value];
+  if (!pa || !pb) return;
+  $('#cmpImgA').src = pa.dataUrl; $('#cmpImgB').src = pb.dataUrl;
+  const r = $('#cmpRange');
+  $('#cmpTop').style.width = r.value + '%';
+  const imgA = $('#cmpImgA');
+  const wrap = $('.cmp-wrap');
+  if (wrap && wrap.clientWidth) imgA.style.width = wrap.clientWidth + 'px';
+  $('#cmpCaption').textContent = 'Antes: ' + fmtDate(pa.date) + (pa.kg != null ? ' · ' + String(pa.kg).replace('.', ',') + ' kg' : '')
+    + '  →  Después: ' + fmtDate(pb.date) + (pb.kg != null ? ' · ' + String(pb.kg).replace('.', ',') + ' kg' : '')
+    + (pa.kg != null && pb.kg != null ? '  (' + fmtDelta(pb.kg - pa.kg, 'kg') + ', ' + diffDays(pa.date, pb.date) + ' días)' : '');
+}
+function resizePhoto(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const max = 900;
+        const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k));
+        c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', 0.8));
+      } catch (e) { URL.revokeObjectURL(url); reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('imagen no válida')); };
+    img.src = url;
+  });
+}
+let photoKindPending = 'frontal';
+function bindPhotosCard() {
+  const every = $('#photoEvery');
+  if (every) every.onchange = () => {
+    if (!S.photos) S.photos = { everyDays: 14, lastDate: null };
+    S.photos.everyDays = +every.value; save(); render();
+    toast('Fotos de progreso cada ' + every.value + ' días');
+  };
+  const file = $('#photoFile');
+  const pick = (kind) => () => { photoKindPending = kind; if (file) file.click(); };
+  const bf = $('#photoFront'); if (bf) bf.onclick = pick('frontal');
+  const bs = $('#photoSide'); if (bs) bs.onclick = pick('lateral');
+  if (file) file.onchange = async () => {
+    const f = file.files && file.files[0]; file.value = '';
+    if (!f) return;
+    try {
+      const dataUrl = await resizePhoto(f);
+      const lw = latestWeight();
+      const entry = { id: Date.now() + '-' + photoKindPending, date: todayISO(), kind: photoKindPending,
+        kg: lw && lw.date === todayISO() ? lw.kg : (lw ? lw.kg : null), dataUrl };
+      await idbPhotos('put', entry);
+      if (!S.photos) S.photos = { everyDays: 14, lastDate: null };
+      S.photos.lastDate = entry.date; save();
+      await loadProgressPhotos(); render();
+      toast('📸 Foto ' + entry.kind + ' guardada solo en tu móvil');
+    } catch (e) { toast('No se pudo guardar la foto: prueba con otra imagen'); }
+  };
+  $$('[data-photodel]').forEach((b) => b.onclick = async () => {
+    if (!confirm('¿Borrar esta foto de progreso? No se puede deshacer.')) return;
+    try { await idbPhotos('delete', b.dataset.photodel); await loadProgressPhotos(); render(); toast('Foto borrada'); }
+    catch (e) { toast('No se pudo borrar'); }
+  });
+  $$('[data-photoexp]').forEach((b) => b.onclick = () => {
+    const x = (progressPhotos || []).find((y) => y.id === b.dataset.photoexp);
+    if (!x) return;
+    const a = document.createElement('a');
+    a.href = x.dataUrl; a.download = 'progreso-' + x.kind + '-' + x.date + '.jpg';
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  const ca = $('#cmpA'), cb = $('#cmpB'), cr = $('#cmpRange');
+  if (ca && cb && cr) {
+    ca.onchange = drawCompare; cb.onchange = drawCompare; cr.oninput = drawCompare;
+    drawCompare();
+  }
+  if (progressPhotos === null) loadProgressPhotos().then(() => { if (view === 'progreso' || view === 'hoy') render(); });
+}
+
 /* ---------------- Progreso ---------------- */
 function chartSVG(points, color) {
   if (points.length < 2) return '<p class="muted">Registra al menos dos días para ver la gráfica.</p>';
@@ -1817,7 +1999,7 @@ function progresoView() {
   const actDates = Object.keys(S.activity).sort().slice(-14);
   const sPts = actDates.map((d) => ({ v: S.activity[d].steps || 0, label: fmtDate(d) }));
   const lw = latestWeight(); const first = S.weights[0];
-  let h = '<h1>Tu progreso</h1>' + museCommentsCard();
+  let h = '<h1>Tu progreso</h1>' + museCommentsCard() + photosCard();
   h += '<div class="card"><h2>Peso</h2>'
     + (lw ? '<p style="font-size:1.3rem"><strong>' + lw.kg + ' kg</strong> <span class="muted small">' + fmtDate(lw.date) + '</span></p>'
       + (first && first !== lw ? '<p class="muted">Desde el inicio (' + first.kg + ' kg): <strong>' + (lw.kg - first.kg > 0 ? '+' : '') + round1(lw.kg - first.kg) + ' kg</strong></p>' : '')
@@ -1845,6 +2027,7 @@ function progresoView() {
   return h;
 }
 function bindProgreso() {
+  bindPhotosCard();
   const aw = $('#addWeight2'); if (aw) aw.onclick = quickWeight;
   $$('[data-goal]').forEach((c) => c.onchange = () => { S.goals[+c.dataset.goal].done = c.checked; save(); render(); });
   $$('[data-goaldel]').forEach((b) => b.onclick = () => { S.goals.splice(+b.dataset.goaldel, 1); save(); render(); });
@@ -1969,12 +2152,12 @@ function devicesCard() {
     + '<div class="muted small">Conexión: ' + esc(via) + '<br>Aporta: ' + esc(data) + '</div></div>'
     + '<span class="chip">' + esc(status) + '</span></div>';
   return '<div class="card"><h2>⌚ Dispositivos</h2>'
-    + '<p class="muted small">Esta versión web/PWA aún no lee Health Connect ni se conecta directamente por Bluetooth: apunta los datos a mano. La lectura automática del Galaxy Watch llegará con la versión Android. Tutoriales en <strong>Ayuda → 13. Cómo sincronizar tu Galaxy Watch</strong> y <strong>13. Cómo emparejar y usar tu báscula</strong>. Modelos previstos:</p>'
+    + '<p class="muted small">Esta versión web/PWA aún no lee Health Connect ni se conecta directamente por Bluetooth: apunta los datos a mano. La lectura automática del Galaxy Watch llegará con la versión Android. Tutoriales en <strong>Ayuda → 14. Cómo sincronizar tu Galaxy Watch</strong> y <strong>13. Cómo emparejar y usar tu báscula</strong>. Modelos previstos:</p>'
     + dev('⌚', 'Samsung Galaxy Watch (Watch4 a Watch9/Ultra2) / Galaxy Fit3', 'Samsung Health → Health Connect → app Android', 'pasos, sueño, pulso y entrenamientos (con su distancia y calorías)', 'Android')
     + dev('❤️', 'Polar H10 (banda de pecho)', 'Bluetooth estándar', 'frecuencia cardíaca precisa entrenando', 'Pendiente')
     + dev('🩺', 'Beurer BM 54', 'Bluetooth estándar de presión arterial', 'tensión y pulso automáticos', 'Pendiente')
     + dev('🩺', 'Beurer BM 28 (el tuyo)', 'Sin Bluetooth: foto de la pantalla + confirmar cifras', 'tensión y pulso', 'Manual')
-    + dev('⚖️', 'Medisana BS 444 Connect (recomendada)', 'Bluetooth directo; hoy se apunta a mano (tutorial en Ayuda → 14)', 'peso, grasa, músculo y agua (orientativos)', 'Manual')
+    + dev('⚖️', 'Medisana BS 444 Connect (recomendada)', 'Bluetooth directo; hoy se apunta a mano (tutorial en Ayuda → 15)', 'peso, grasa, músculo y agua (orientativos)', 'Manual')
     + dev('⚖️', 'Alternativas: Xiaomi Mi Body Composition Scale 2 · Beurer BF 700', 'Bluetooth directo', 'peso y composición corporal', 'Pendiente')
     + '<p class="muted small">⚠ La Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.</p>'
     + '<p><strong>💬 Muse comenta tu báscula:</strong> ' + esc(scaleComment()) + '</p>'
@@ -2181,15 +2364,16 @@ function openHelp() {
     + sec('6. Dieta', 'En Plan → Dieta: apunta proteína y agua con un toque, escribe tus gustos y alergias, mira el menú semanal, cambia comidas y usa la lista de la compra.')
     + sec('7. Modo estricto: qué no comer y cuándo no comer', 'Actívalo en <strong>Hoy</strong> o en <strong>Plan → Dieta</strong> con el interruptor «Modo estricto activado» de la tarjeta 🚫 (activa también el entrenador). Tu entrenador Muse te dirá claro: <strong>qué no comes</strong> (bebidas azucaradas, alcohol, bollería, fritos, embutidos grasos, snacks, azúcar añadido, pan blanco en exceso, quesos grasos a diario y comida rápida), cada uno con su sustituto permitido, y <strong>cuándo no comes</strong>: ventana de comidas por defecto <strong>07:00–21:00</strong>, cocina cerrada fuera de ahí y última comida 2-3 h antes de dormir. En <strong>Hoy</strong> verás el estado según la hora («puedes comer» o «cocina cerrada hasta las…») con cuenta atrás. Para <strong>cambiar los horarios</strong>, usa los campos «Cocina abre» y «Cocina cierra» de la tarjeta y pulsa «Guardar horarios». Si caes, pulsa <strong>«😬 He pecado»</strong>: se registra sin culpa y mañana sumas 1.500 pasos y proteína completa, nunca dejando de comer. Seguridad: firme pero sin humillarte; nada de ayunos extremos, purgas ni dietas por debajo de 1.200 kcal. Si tomas medicación o tienes una condición, coméntalo con tu médico; si te mareas, paras y consultas. Los avisos son dentro de la app al abrirla: la versión web no manda notificaciones con la app cerrada. Con el entrenador o el modo estricto activados verás también el <strong>🔥 Ánimo de hoy</strong>: mensajes para bajar kilos, mejorar el físico y la potencia sexual, con honestidad —perder grasa abdominal, dormir bien, entrenar fuerza y caminar suelen mejorar energía, circulación y libido en general, sin prometer resultados médicos ni tratar ninguna disfunción; si hay problemas persistentes, al médico—.')
     + sec('8. Progreso y comentarios de Muse', 'Gráficas de peso y pasos, tus entrenamientos guardados y tus metas. Pésate a la misma hora, mejor por la mañana. En <strong>Hoy</strong>, <strong>Progreso</strong> y <strong>Salud → Dispositivos</strong> verás los <strong>💬 Comentarios de Muse</strong>: tu entrenador comenta la tendencia de la báscula a 7 y 30 días, grasa y músculo si los apuntas, y tu reloj (pasos frente a objetivo, sueño y actividad). Son orientativos, sin diagnosticar; hoy con datos apuntados a mano y en la app Android con los datos automáticos de báscula y reloj.')
-    + sec('9. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
-    + sec('10. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
-    + sec('11. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
-    + sec('12. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web/PWA aún no lee Health Connect ni se conecta por Bluetooth: apunta los datos a mano. La lectura automática llegará con la versión Android.')
-    + sec('13. Cómo sincronizar tu Galaxy Watch', '<strong>Compatible:</strong> Galaxy Watch4, 4 Classic, 5, 5 Pro, 6, 6 Classic, FE, 7, Ultra, 8, 8 Classic, 9 y Ultra2, siempre que Samsung Health comparta con Health Connect en tu móvil.<br><br><strong>Paso 1. En Samsung Health:</strong> abre Samsung Health → Ajustes → Health Connect. Activa la sincronización y comparte <strong>pasos, frecuencia cardiaca, sueño y ejercicio</strong>.<br><strong>Paso 2. En la app Android de ELDOMTECS Salud:</strong> entra en Salud → Dispositivos → Galaxy Watch → Conectar con Health Connect y permite la lectura de esos datos. En esta versión web/PWA ese botón aún no lee datos: la lectura automática es de la versión Android.<br><strong>Paso 3. Comprobar que sincroniza:</strong> mira los pasos de hoy en Samsung Health y compáralos con los de la app. Si no coinciden, abre Samsung Health para forzar la sincronización, espera unos minutos y vuelve a abrir la app. Revisa también en Ajustes de Android → Health Connect → Permisos que Samsung Health puede escribir y ELDOMTECS Salud puede leer.<br><br><strong>Qué datos llegan:</strong> pasos, sueño, frecuencia cardiaca y entrenamientos, con la distancia y las calorías de cada ejercicio.<br><strong>Qué no llega por esta vía:</strong> la frecuencia cardiaca en reposo y la distancia diaria fuera de ejercicio no pasan por Health Connect desde Samsung Health; si la app estima algo parecido de noche, irá etiquetado como estimación, nunca como dato del reloj. ECG, tensión arterial y composición corporal propietarios de Samsung tampoco pasan de forma fiable, así que no se prometen en la app. Apunta a mano lo que falte; la edición manual siempre seguirá disponible.')
-    + sec('14. Cómo emparejar y usar tu báscula', '<strong>Báscula recomendada:</strong> Medisana BS 444 Connect, por Bluetooth directo. <strong>Ojo:</strong> la Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.<br><br><strong>Paso 1. Encender:</strong> pon la báscula sobre suelo duro y plano (nunca alfombra), pulsa o súbete un segundo para despertarla y espera a que marque 0,0.<br><strong>Paso 2. Emparejar:</strong> en tu móvil activa el Bluetooth. La primera vez, sigue las instrucciones de la báscula para ponerla en modo emparejamiento y selecciónala cuando aparezca; si pide PIN, prueba 0000 o 1234 según su manual. No la emparejes desde los ajustes de Bluetooth si su manual dice que se enlaza desde la app: cada modelo manda.<br><strong>Paso 3. Pesarte bien:</strong> por la mañana, tras ir al baño y antes de desayunar, descalzo, siempre en el mismo sitio y a la misma hora. Súbete, quédate quieto con los pies en los electrodos y espera a que el número se fije. La composición corporal (grasa, músculo, agua) necesita pies descalzos y es solo orientativa: cambia con la hidratación, no te obsesiones con un día suelto, mira la tendencia de semanas.<br><strong>Paso 4. Apuntarlo:</strong> en esta versión web/PWA la báscula aún no se conecta sola: apunta peso, grasa, músculo y agua a mano en <strong>Hoy → + Peso</strong> o en Progreso. La lectura automática por Bluetooth llegará con la versión Android; hasta entonces, el dato a mano manda igual.')
-    + sec('15. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
-    + sec('16. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
-    + sec('17. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
+    + sec('9. Fotos de progreso cada 14 días', 'En <strong>Progreso → 📸 Fotos de progreso</strong>. Por defecto te recordaré cada <strong>14 días</strong> (puedes cambiarlo a 7 o 30 en el selector «Recordarme cada»); el aviso aparece en <strong>Hoy</strong> y en Progreso al abrir la app. Sube foto <strong>frontal</strong> y <strong>lateral</strong> con los botones 📷: se guardan con la fecha y tu peso de ese día. <strong>Cómo hacerlas comparables:</strong> misma luz, misma distancia a la cámara, misma postura relajada, misma ropa (o parecida), misma hora si puedes y el móvil apoyado a la altura del ombligo. <strong>Comparar:</strong> elige «Antes» y «Después» y mueve el deslizador. <strong>Privacidad:</strong> las fotos viven <strong>solo en tu móvil</strong> (IndexedDB), reducidas a 900 px para no llenar espacio; no se suben a ningún servidor y no van en la copia JSON. Puedes <strong>exportar</strong> cada foto como JPG o <strong>borrarla</strong> cuando quieras. Mi comentario será sobre tu constancia, sin diagnosticar ni juzgar tu cuerpo.')
+    + sec('10. Tensión arterial', 'En <strong>Salud</strong>: con tu Beurer BM 28, mídete tras 5 minutos de reposo, adjunta si quieres una foto de la pantalla para mirarla y escribe las cifras confirmándolas. En esta versión la foto no se lee sola ni se guarda. Verás tu historial y la media de 7 días.')
+    + sec('11. Medicación', 'Añade cada medicamento recetado con su dosis y horas. Marca la toma con un toque en Hoy; la app lleva tu cumplimiento y te avisa si quedan pocas pastillas. Nunca cambies una dosis por tu cuenta.')
+    + sec('12. Calendario menstrual', 'Solo aparece si la mujer lo activa en Salud. Registra el primer día de cada regla y verás días fértiles, aviso ⚠ de máxima probabilidad, días de menor probabilidad (nunca cero) y aviso de retraso. No es un método anticonceptivo.')
+    + sec('13. Dispositivos', 'Reloj Samsung, banda Polar H10, tensiómetros Beurer y báscula Medisana están previstos en la sección de dispositivos de Salud. Esta versión web/PWA aún no lee Health Connect ni se conecta por Bluetooth: apunta los datos a mano. La lectura automática llegará con la versión Android.')
+    + sec('14. Cómo sincronizar tu Galaxy Watch', '<strong>Compatible:</strong> Galaxy Watch4, 4 Classic, 5, 5 Pro, 6, 6 Classic, FE, 7, Ultra, 8, 8 Classic, 9 y Ultra2, siempre que Samsung Health comparta con Health Connect en tu móvil.<br><br><strong>Paso 1. En Samsung Health:</strong> abre Samsung Health → Ajustes → Health Connect. Activa la sincronización y comparte <strong>pasos, frecuencia cardiaca, sueño y ejercicio</strong>.<br><strong>Paso 2. En la app Android de ELDOMTECS Salud:</strong> entra en Salud → Dispositivos → Galaxy Watch → Conectar con Health Connect y permite la lectura de esos datos. En esta versión web/PWA ese botón aún no lee datos: la lectura automática es de la versión Android.<br><strong>Paso 3. Comprobar que sincroniza:</strong> mira los pasos de hoy en Samsung Health y compáralos con los de la app. Si no coinciden, abre Samsung Health para forzar la sincronización, espera unos minutos y vuelve a abrir la app. Revisa también en Ajustes de Android → Health Connect → Permisos que Samsung Health puede escribir y ELDOMTECS Salud puede leer.<br><br><strong>Qué datos llegan:</strong> pasos, sueño, frecuencia cardiaca y entrenamientos, con la distancia y las calorías de cada ejercicio.<br><strong>Qué no llega por esta vía:</strong> la frecuencia cardiaca en reposo y la distancia diaria fuera de ejercicio no pasan por Health Connect desde Samsung Health; si la app estima algo parecido de noche, irá etiquetado como estimación, nunca como dato del reloj. ECG, tensión arterial y composición corporal propietarios de Samsung tampoco pasan de forma fiable, así que no se prometen en la app. Apunta a mano lo que falte; la edición manual siempre seguirá disponible.')
+    + sec('15. Cómo emparejar y usar tu báscula', '<strong>Báscula recomendada:</strong> Medisana BS 444 Connect, por Bluetooth directo. <strong>Ojo:</strong> la Xiaomi S400 no es Bluetooth directo limpio: exige registro en Mi Home y una clave, por eso no se recomienda para este uso.<br><br><strong>Paso 1. Encender:</strong> pon la báscula sobre suelo duro y plano (nunca alfombra), pulsa o súbete un segundo para despertarla y espera a que marque 0,0.<br><strong>Paso 2. Emparejar:</strong> en tu móvil activa el Bluetooth. La primera vez, sigue las instrucciones de la báscula para ponerla en modo emparejamiento y selecciónala cuando aparezca; si pide PIN, prueba 0000 o 1234 según su manual. No la emparejes desde los ajustes de Bluetooth si su manual dice que se enlaza desde la app: cada modelo manda.<br><strong>Paso 3. Pesarte bien:</strong> por la mañana, tras ir al baño y antes de desayunar, descalzo, siempre en el mismo sitio y a la misma hora. Súbete, quédate quieto con los pies en los electrodos y espera a que el número se fije. La composición corporal (grasa, músculo, agua) necesita pies descalzos y es solo orientativa: cambia con la hidratación, no te obsesiones con un día suelto, mira la tendencia de semanas.<br><strong>Paso 4. Apuntarlo:</strong> en esta versión web/PWA la báscula aún no se conecta sola: apunta peso, grasa, músculo y agua a mano en <strong>Hoy → + Peso</strong> o en Progreso. La lectura automática por Bluetooth llegará con la versión Android; hasta entonces, el dato a mano manda igual.')
+    + sec('16. Copia de seguridad y médico', 'En Perfil o Salud puedes exportar una copia JSON, importarla en otro móvil e imprimir el resumen para tu médico. Haz copia de vez en cuando: si borras la app, los datos se van con ella.')
+    + sec('17. Instalar la app', 'En Chrome Android, abre el menú ⋮ y toca «Instalar app» o «Añadir a pantalla de inicio». Quedará como una app más y funcionará sin conexión.')
+    + sec('18. Seguridad y aviso legal', esc(SAFETY_LEGAL) + ' ' + esc(STOP_WARNING))
     + '<p class="muted small">Esta app orienta sobre hábitos saludables; no diagnostica ni sustituye a tu médico.</p>'
     + '<p class="muted small"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a></p>'
     + '<p class="muted small">Creado por <strong>ELDOMTECS INNOVACIONES Y MUSE</strong> · ' + APP_VERSION + '</p>'
@@ -2294,3 +2478,4 @@ if ('serviceWorker' in navigator) {
   });
 }
 render();
+loadProgressPhotos().then(() => { if (view === 'hoy' || view === 'progreso') render(); });

@@ -357,3 +357,14 @@ body.female .safety-note{background:#fdeef4;border-color:#e5a9c4;color:#6d1030}
 .strict-list{margin:8px 0;padding-left:20px}
 .strict-list li{margin:8px 0}
 .strict-card input[type="time"]{width:100%}
+
+/* Fotos de progreso */
+.photo-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.photo-grid figure{margin:0}
+.photo-grid img{width:100%;border-radius:10px;display:block}
+.photo-grid figcaption{font-size:.85rem;margin-top:4px}
+.cmp-wrap{position:relative;overflow:hidden;border-radius:10px;margin-top:10px}
+.cmp-wrap>img{width:100%;display:block}
+.cmp-top{position:absolute;top:0;left:0;bottom:0;overflow:hidden;border-right:3px solid #fff}
+.cmp-top img{height:100%;object-fit:cover;display:block;max-width:none}
+#cmpRange{width:100%}
